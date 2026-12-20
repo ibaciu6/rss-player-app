@@ -1,23 +1,35 @@
 name: Release APK
 
 # Builds the APK from source and publishes it as a GitHub Release asset.
-# Trigger: push a tag vX.Y.Z (must match VERSION), or run manually
-# (workflow_dispatch builds the VERSION in the tree and creates/updates
-# that release). Signing uses the repo secret DEBUG_KEYSTORE_BASE64 —
+# Triggers:
+#   - push to main that changes VERSION: fully automatic release —
+#     builds, creates tag v$VERSION and the GitHub Release with the APK.
+#     Idempotent: if that tag or release already exists, the run skips.
+#   - push a tag vX.Y.Z (must match VERSION): explicit release/rebuild.
+#   - workflow_dispatch: manual build of the VERSION in the tree,
+#     creates/updates that release.
+# Path filters are not evaluated for tag pushes, so the VERSION path
+# filter below only gates branch pushes. Signing uses the repo secret
+# DEBUG_KEYSTORE_BASE64 —
 # the same debug keystore as every previous release, so the certificate
 # (and assetlinks.json fingerprint + install-over updates) is preserved.
 # The keystore itself is never committed.
 
 on:
   push:
+    branches: [main]
     tags: ["v*"]
+    paths: [VERSION]
   workflow_dispatch:
 
 permissions:
   contents: write
 
+# One release at a time across all triggers, so an automatic
+# VERSION-bump run and a manual tag/dispatch run for the same
+# version cannot race each other.
 concurrency:
-  group: release-${{ github.ref }}
+  group: release
   cancel-in-progress: false
 
 jobs:
@@ -50,12 +62,36 @@ jobs:
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "Building $TAG"
 
+      - name: Skip if already released (automatic VERSION-bump runs)
+        id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          set -euo pipefail
+          echo "skip=false" >> "$GITHUB_OUTPUT"
+          # Only the automatic path skips: tag pushes and manual
+          # dispatch are explicit rebuild/update requests and keep
+          # the create-or-update behaviour below.
+          if [ "$GITHUB_EVENT_NAME" != "push" ] || [ "$GITHUB_REF_TYPE" != "branch" ]; then
+            exit 0
+          fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG already exists — nothing to do."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          elif gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${TAG}" >/dev/null 2>&1; then
+            echo "Tag $TAG already exists; its own run owns the release — skipping."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - uses: actions/setup-java@v4
+        if: steps.gate.outputs.skip != 'true'
         with:
           distribution: temurin
           java-version: "17"
 
       - name: Install Android SDK packages (platform 34, build-tools 34.0.0)
+        if: steps.gate.outputs.skip != 'true'
         run: |
           set -euo pipefail
           SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
@@ -63,6 +99,7 @@ jobs:
           "$SDKMANAGER" "platforms;android-34" "build-tools;34.0.0"
 
       - name: Install Kotlin compiler (build.sh expects toolchain/kotlinc)
+        if: steps.gate.outputs.skip != 'true'
         run: |
           set -euo pipefail
           mkdir -p toolchain
@@ -72,6 +109,7 @@ jobs:
           toolchain/kotlinc/bin/kotlinc -version
 
       - name: Restore signing keystore from secret
+        if: steps.gate.outputs.skip != 'true'
         env:
           DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
         run: |
@@ -88,12 +126,15 @@ jobs:
           chmod 600 build/debug.keystore
 
       - name: Run tests
+        if: steps.gate.outputs.skip != 'true'
         run: bash tools/run_tests.sh
 
       - name: Build APK
+        if: steps.gate.outputs.skip != 'true'
         run: bash build.sh
 
       - name: Verify APK version and signing certificate
+        if: steps.gate.outputs.skip != 'true'
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
@@ -113,6 +154,7 @@ jobs:
           sha256sum "$APK"
 
       - name: Extract changelog notes
+        if: steps.gate.outputs.skip != 'true'
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
@@ -126,6 +168,7 @@ jobs:
           cat /tmp/release-notes.md
 
       - name: Create or update GitHub Release
+        if: steps.gate.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.version.outputs.version }}

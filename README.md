@@ -193,16 +193,22 @@ tag/asset shape — it is what Obtainium's version detection relies on
 (one APK asset per release, version in both tag and file name, no
 prereleases).
 
-Releases are automated by `.github/workflows/release.yml`:
+Releases are fully automated by `.github/workflows/release.yml` —
+no manual tagging or uploading:
 
 ```bash
-# 1. bump VERSION + CHANGELOG.md, commit, push/merge
-# 2. tag and push — the workflow tests, builds, verifies the signing
-#    certificate, and creates the GitHub Release with the APK asset
-git tag vX.Y.Z && git push origin vX.Y.Z
-# …or trigger manually: gh workflow run release.yml
-# (builds the VERSION in the tree, creates/updates that release)
+# 1. bump VERSION + CHANGELOG.md, commit, push/merge to main
+# 2. that's it: the VERSION change triggers the workflow, which
+#    tests, builds, verifies the signing certificate, creates the
+#    tag vX.Y.Z and publishes the GitHub Release with the APK asset.
+#    If that tag/release already exists, the run skips (idempotent).
 ```
+
+Explicit alternatives still work: pushing a `vX.Y.Z` tag, or
+`gh workflow run release.yml` (builds the `VERSION` in the tree and
+creates/updates that release — use this to rebuild/republish an
+existing version, or to release a `VERSION` that landed before this
+automation existed).
 
 The workflow refuses to build if the `DEBUG_KEYSTORE_BASE64` secret is
 missing, rather than generate a new keystore with a different
