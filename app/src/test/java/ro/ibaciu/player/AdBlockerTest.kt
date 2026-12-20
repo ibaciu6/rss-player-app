@@ -103,6 +103,25 @@ fun main() {
     check("tv UA safari not mobile",
         PerfPolicy.tvUserAgent("x Mobile Safari/537").contains("Mobile"), false)
 
+    // Virtual pointer: acceleration, clamping, diagonal, edge scroll.
+    check("pointer starts precise",
+        PointerPolicy.speedPxPerSec(0, 2f) < PointerPolicy.speedPxPerSec(1200, 2f), true)
+    check("pointer speed caps",
+        PointerPolicy.speedPxPerSec(99999, 1f) == PointerPolicy.speedPxPerSec(1200, 1f), true)
+    val moved = PointerPolicy.move(PointerPolicy.Pos(500f, 500f), 1, 0, 100, 0, 1920, 1080, 1f, 10f)
+    check("pointer moves right slowly at first", moved.x in 520f..535f && moved.y == 500f, true)
+    val clamped = PointerPolicy.move(PointerPolicy.Pos(1915f, 5f), 1, -1, 500, 1200, 1920, 1080, 1f, 10f)
+    check("pointer clamps to viewport", clamped.x == 1910f && clamped.y == 10f, true)
+    val diag = PointerPolicy.move(PointerPolicy.Pos(500f, 500f), 1, 1, 100, 1200, 1920, 1080, 1f, 10f)
+    val straight = PointerPolicy.move(PointerPolicy.Pos(500f, 500f), 1, 0, 100, 1200, 1920, 1080, 1f, 10f)
+    check("pointer diagonal normalised", diag.x - 500f < straight.x - 500f, true)
+    check("edge scroll at bottom",
+        PointerPolicy.edgeScrollPx(PointerPolicy.Pos(500f, 1075f), 1, 1080, 1f) > 0, true)
+    check("no edge scroll mid-screen",
+        PointerPolicy.edgeScrollPx(PointerPolicy.Pos(500f, 500f), 1, 1080, 1f) == 0, true)
+    check("no edge scroll wrong direction",
+        PointerPolicy.edgeScrollPx(PointerPolicy.Pos(500f, 1075f), -1, 1080, 1f) == 0, true)
+
     if (failures > 0) {
         println("$failures FAILURES")
         kotlin.system.exitProcess(1)

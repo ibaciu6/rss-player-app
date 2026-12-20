@@ -11,6 +11,12 @@ import android.content.res.Configuration
 import android.content.SharedPreferences
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.drawable.GradientDrawable
+import android.os.SystemClock
+import android.view.InputDevice
+import android.view.MotionEvent
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
@@ -64,6 +70,15 @@ class MainActivity : Activity() {
     private lateinit var prefs: SharedPreferences
     @Volatile private var blocker: AdBlocker? = null
     private var customView: View? = null
+    private lateinit var cursorView: CursorView
+    private var pointerMode = false
+    private var cursorPos = PointerPolicy.Pos(0f, 0f)
+    private val heldDirs = mutableSetOf<Int>()
+    private var holdStartMs = 0L
+    private var lastTickMs = 0L
+    private var lastHoverMs = 0L
+    private var menuDownMs = 0L
+    private var menuLongFired = false
     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
 
     private val adBlockEnabled: Boolean get() = prefs.getBoolean(KEY_ADBLOCK, true)
@@ -100,12 +115,14 @@ class MainActivity : Activity() {
         }
         root.addView(webView, FrameLayout.LayoutParams(-1, -1))
         root.addView(progress, FrameLayout.LayoutParams(-1, dp(3)))
+        cursorView = CursorView(this).apply { visibility = View.GONE }
         root.addView(
             toolbar,
             FrameLayout.LayoutParams(-1, -2).apply {
                 gravity = android.view.Gravity.TOP
             },
         )
+        root.addView(cursorView, FrameLayout.LayoutParams(-1, -1))
         setContentView(root)
 
         with(webView.settings) {
@@ -175,6 +192,7 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
         when {
+            pointerMode -> exitPointerMode(showToolbarAfter = true)
             customView != null -> exitFullscreen()
             toolbar.visibility == View.VISIBLE -> hideToolbar(refocusVideo = true)
             // Focus trap escape: once media loads, D-pad focus lives
@@ -197,23 +215,217 @@ class MainActivity : Activity() {
      * exactly the trap Ionut hit on the Fire TV Stick.
      */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+        // Virtual pointer mode owns the D-pad entirely: directions
+        // move the cursor, OK taps at the cursor, BACK/MENU leave.
+        if (pointerMode) {
             when (event.keyCode) {
-                KeyEvent.KEYCODE_MENU -> {
-                    if (toolbar.visibility == View.VISIBLE) {
-                        hideToolbar(refocusVideo = true)
-                    } else showToolbar()
+                KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT,
+                KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> {
+                    if (event.action == KeyEvent.ACTION_DOWN) {
+                        if (heldDirs.isEmpty()) {
+                            holdStartMs = SystemClock.uptimeMillis()
+                            lastTickMs = holdStartMs
+                            mainHandler.post(pointerTick)
+                        }
+                        heldDirs.add(event.keyCode)
+                    } else if (event.action == KeyEvent.ACTION_UP) {
+                        heldDirs.remove(event.keyCode)
+                    }
                     return true
                 }
-                KeyEvent.KEYCODE_BACK -> {
-                    // Let onBackPressed logic decide, but do not let
-                    // the iframe swallow the key first.
-                    onBackPressed()
+                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER,
+                KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                    if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                        tapAtCursor()
+                    }
+                    return true
+                }
+                KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_MENU -> {
+                    if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                        exitPointerMode(showToolbarAfter = true)
+                    }
+                    return true
+                }
+                KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY,
+                KeyEvent.KEYCODE_MEDIA_PAUSE -> return super.dispatchKeyEvent(event)
+            }
+            return true
+        }
+        if (event.keyCode == KeyEvent.KEYCODE_MENU) {
+            // Short press: toolbar toggle. Long press (600ms): pointer
+            // mode directly, without opening the toolbar first.
+            when (event.action) {
+                KeyEvent.ACTION_DOWN -> {
+                    if (event.repeatCount == 0) {
+                        menuDownMs = SystemClock.uptimeMillis()
+                        menuLongFired = false
+                        mainHandler.postDelayed({
+                            if (menuDownMs > 0L && !menuLongFired) {
+                                menuLongFired = true
+                                enterPointerMode()
+                            }
+                        }, 600)
+                    }
+                    return true
+                }
+                KeyEvent.ACTION_UP -> {
+                    val wasLong = menuLongFired
+                    menuDownMs = 0L
+                    menuLongFired = false
+                    if (!wasLong) {
+                        if (toolbar.visibility == View.VISIBLE) {
+                            hideToolbar(refocusVideo = true)
+                        } else showToolbar()
+                    }
                     return true
                 }
             }
         }
+        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 &&
+            event.keyCode == KeyEvent.KEYCODE_BACK
+        ) {
+            // Do not let the iframe swallow BACK first.
+            onBackPressed()
+            return true
+        }
         return super.dispatchKeyEvent(event)
+    }
+
+    // ------------------------------------------------------------------
+    // Virtual pointer (Fire TV): D-pad cursor over the WebView.
+    // Touch events are dispatched natively on the WebView, so they
+    // land inside the cross-origin embed exactly like a finger tap —
+    // play/pause, subtitles, in-embed server/quality/bitrate menus
+    // all become reachable, which D-pad focus never could do.
+    // ------------------------------------------------------------------
+
+    private val pointerTick = object : Runnable {
+        override fun run() {
+            if (!pointerMode || heldDirs.isEmpty()) return
+            val now = SystemClock.uptimeMillis()
+            val dt = (now - lastTickMs).coerceIn(1L, 50L)
+            lastTickMs = now
+            val dirX = (if (KeyEvent.KEYCODE_DPAD_RIGHT in heldDirs) 1 else 0) -
+                (if (KeyEvent.KEYCODE_DPAD_LEFT in heldDirs) 1 else 0)
+            val dirY = (if (KeyEvent.KEYCODE_DPAD_DOWN in heldDirs) 1 else 0) -
+                (if (KeyEvent.KEYCODE_DPAD_UP in heldDirs) 1 else 0)
+            val density = resources.displayMetrics.density
+            cursorPos = PointerPolicy.move(
+                cursorPos, dirX, dirY, dt, now - holdStartMs,
+                cursorView.width, cursorView.height, density, dp(10).toFloat(),
+            )
+            cursorView.setCursor(cursorPos.x, cursorPos.y)
+            val scroll = PointerPolicy.edgeScrollPx(
+                cursorPos, dirY, cursorView.height, density,
+            )
+            if (scroll != 0 && customView == null) {
+                webView.evaluateJavascript("window.scrollBy(0,$scroll);", null)
+            }
+            // Hover so embed controls reveal themselves under cursor.
+            if (now - lastHoverMs > 90) {
+                lastHoverMs = now
+                dispatchHover(cursorPos.x, cursorPos.y)
+            }
+            mainHandler.postDelayed(this, 16)
+        }
+    }
+
+    private fun enterPointerMode() {
+        toolbar.visibility = View.GONE
+        pointerMode = true
+        heldDirs.clear()
+        if (cursorPos.x == 0f && cursorPos.y == 0f) {
+            val w = if (cursorView.width > 0) cursorView.width else resources.displayMetrics.widthPixels
+            val h = if (cursorView.height > 0) cursorView.height else resources.displayMetrics.heightPixels
+            cursorPos = PointerPolicy.Pos(w / 2f, h / 2f)
+        }
+        cursorView.setCursor(cursorPos.x, cursorPos.y)
+        cursorView.visibility = View.VISIBLE
+        cursorView.bringToFront()
+        Toast.makeText(
+            this, "Pointer: D-pad moves, OK taps, BACK exits",
+            Toast.LENGTH_SHORT,
+        ).show()
+    }
+
+    private fun exitPointerMode(showToolbarAfter: Boolean) {
+        pointerMode = false
+        heldDirs.clear()
+        cursorView.visibility = View.GONE
+        if (showToolbarAfter && customView == null) showToolbar()
+        else webView.requestFocus()
+    }
+
+    private fun pointerTarget(): View = customView ?: webView
+
+    private fun dispatchHover(x: Float, y: Float) {
+        val now = SystemClock.uptimeMillis()
+        val ev = MotionEvent.obtain(now, now, MotionEvent.ACTION_HOVER_MOVE, x, y, 0)
+        ev.source = InputDevice.SOURCE_MOUSE
+        pointerTarget().dispatchGenericMotionEvent(ev)
+        ev.recycle()
+    }
+
+    private fun tapAtCursor() {
+        val target = pointerTarget()
+        val x = cursorPos.x
+        val y = cursorPos.y
+        dispatchHover(x, y)
+        val downTime = SystemClock.uptimeMillis()
+        val down = MotionEvent.obtain(downTime, downTime, MotionEvent.ACTION_DOWN, x, y, 0)
+        down.source = InputDevice.SOURCE_TOUCHSCREEN
+        target.dispatchTouchEvent(down)
+        down.recycle()
+        cursorView.flash()
+        mainHandler.postDelayed({
+            val up = MotionEvent.obtain(
+                downTime, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, x, y, 0,
+            )
+            up.source = InputDevice.SOURCE_TOUCHSCREEN
+            target.dispatchTouchEvent(up)
+            up.recycle()
+        }, 70)
+    }
+
+    /** High-contrast cursor ring, readable from the sofa. */
+    private inner class CursorView(context: Context) : View(context) {
+        private var cx = 0f
+        private var cy = 0f
+        private var flashUntil = 0L
+        private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = dp(3).toFloat()
+            color = Color.rgb(0xf9, 0xe2, 0xaf) // Catppuccin yellow
+        }
+        private val outline = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = dp(6).toFloat()
+            color = Color.argb(200, 0x11, 0x11, 0x1b)
+        }
+        private val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = Color.WHITE
+        }
+
+        fun setCursor(x: Float, y: Float) { cx = x; cy = y; invalidate() }
+        fun flash() { flashUntil = SystemClock.uptimeMillis() + 180; invalidate() }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val r = dp(if (SystemClock.uptimeMillis() < flashUntil) 13 else 17).toFloat()
+            canvas.drawCircle(cx, cy, r, outline)
+            canvas.drawCircle(cx, cy, r, ring)
+            // Crosshair ticks so the exact tap point is unambiguous.
+            val tick = dp(7).toFloat()
+            canvas.drawLine(cx - r - tick, cy, cx - r + tick / 2, cy, ring)
+            canvas.drawLine(cx + r - tick / 2, cy, cx + r + tick, cy, ring)
+            canvas.drawLine(cx, cy - r - tick, cx, cy - r + tick / 2, ring)
+            canvas.drawLine(cx, cy + r - tick / 2, cx, cy + r + tick, ring)
+            canvas.drawCircle(cx, cy, dp(3).toFloat(), dot)
+            if (SystemClock.uptimeMillis() < flashUntil) {
+                postInvalidateDelayed(60)
+            }
+        }
     }
 
     private fun isTelevision(): Boolean {
@@ -230,18 +442,63 @@ class MainActivity : Activity() {
     private fun buildToolbar(): HorizontalScrollView {
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setBackgroundColor(CAT_MANTLE)
-            setPadding(dp(8), dp(8), dp(8), dp(8))
+            setBackgroundColor(Color.argb(242, 0x18, 0x18, 0x25))
+            setPadding(dp(14), dp(14), dp(14), dp(14))
         }
         fun add(label: String, action: () -> Unit) {
             bar.addView(Button(this).apply {
                 text = label
                 isFocusable = true
+                textSize = 18f
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
+                minHeight = dp(58)
+                setPadding(dp(20), dp(12), dp(20), dp(12))
+                layoutParams = LinearLayout.LayoutParams(-2, -2).apply {
+                    marginEnd = dp(10)
+                }
+                // Focus must be unmistakable from the sofa: bright
+                // mauve fill + thick yellow border + dark text +
+                // scale-up, vs muted surface when unfocused. The
+                // default Android button focus was near-invisible
+                // on TV (Ionut could not tell the active button).
+                fun style(focused: Boolean) {
+                    background = GradientDrawable().apply {
+                        cornerRadius = dp(12).toFloat()
+                        if (focused) {
+                            setColor(Color.rgb(0xcb, 0xa6, 0xf7)) // mauve
+                            setStroke(dp(4), Color.rgb(0xf9, 0xe2, 0xaf)) // yellow
+                        } else {
+                            setColor(Color.rgb(0x31, 0x32, 0x44)) // surface0
+                            setStroke(dp(2), Color.rgb(0x45, 0x47, 0x5a))
+                        }
+                    }
+                    setTextColor(
+                        if (focused) Color.rgb(0x11, 0x11, 0x1b)
+                        else Color.rgb(0xcd, 0xd6, 0xf4),
+                    )
+                    scaleX = if (focused) 1.12f else 1f
+                    scaleY = if (focused) 1.12f else 1f
+                    elevation = if (focused) dp(8).toFloat() else 0f
+                }
+                style(false)
+                setOnFocusChangeListener { _, hasFocus ->
+                    style(hasFocus)
+                    if (hasFocus) {
+                        // Keep the focused button fully on screen.
+                        val scroller = parent?.parent as? HorizontalScrollView
+                        scroller?.post {
+                            scroller.smoothScrollTo(
+                                (left - dp(24)).coerceAtLeast(0), 0,
+                            )
+                        }
+                    }
+                }
                 setOnClickListener { action() }
             })
         }
         // Re-enter the video deliberately: hide bar, focus iframe.
         add("▶ Video") { hideToolbar(refocusVideo = true) }
+        add("🖱 Pointer") { enterPointerMode() }
         add("Next server") { clickInPage("nextServer") }
         add("Servers") {
             hideToolbar(refocusVideo = false)
@@ -431,6 +688,7 @@ class MainActivity : Activity() {
             (window.decorView as FrameLayout).addView(
                 view, FrameLayout.LayoutParams(-1, -1),
             )
+            cursorView.bringToFront()
             webView.visibility = View.GONE
             @Suppress("DEPRECATION")
             window.decorView.systemUiVisibility =
@@ -459,6 +717,7 @@ class MainActivity : Activity() {
         val blocked = blocker?.blockedCount ?: 0
         val items = arrayOf(
             "Remote toolbar (MENU / BACK)",
+            "Pointer mode (long-press MENU)",
             "Ad blocking: ${if (adBlockEnabled) "ON" else "OFF"} ($blocked blocked this session)",
             "Popup blocker (strict): ${if (popupBlockEnabled) "ON" else "OFF"}",
             "Reload player",
@@ -471,17 +730,18 @@ class MainActivity : Activity() {
             .setItems(items) { _, which ->
                 when (which) {
                     0 -> showToolbar()
-                    1 -> { prefs.edit().putBoolean(KEY_ADBLOCK, !adBlockEnabled).apply(); recreateSoft() }
-                    2 -> { prefs.edit().putBoolean(KEY_POPUPS, !popupBlockEnabled).apply(); recreateSoft() }
-                    3 -> webView.reload()
-                    4 -> updateFilters(force = true)
-                    5 -> {
+                    1 -> enterPointerMode()
+                    2 -> { prefs.edit().putBoolean(KEY_ADBLOCK, !adBlockEnabled).apply(); recreateSoft() }
+                    3 -> { prefs.edit().putBoolean(KEY_POPUPS, !popupBlockEnabled).apply(); recreateSoft() }
+                    4 -> webView.reload()
+                    5 -> updateFilters(force = true)
+                    6 -> {
                         CookieManager.getInstance().removeAllCookies(null)
                         webView.clearCache(true); webView.clearHistory()
                         Toast.makeText(this, "Cleared", Toast.LENGTH_SHORT).show()
                         webView.loadUrl(PLAYER_URL)
                     }
-                    6 -> openExternal(webView.url ?: PLAYER_URL)
+                    7 -> openExternal(webView.url ?: PLAYER_URL)
                 }
             }
             .show()

@@ -4,6 +4,23 @@ All notable changes to the Player app. Semantic versioning;
 `VERSION` is the source of truth, releases are tagged `vX.Y.Z`
 with the APK attached as `rss-player-vX.Y.Z.apk`.
 
+## [1.0.3] - 2026-12-20
+
+### Added
+- Virtual pointer mode for Fire TV: the embed's own controls
+  (play/pause, subtitles, in-embed server/quality/bitrate menus)
+  were unreachable with D-pad focus. Long-press MENU, or MENU →
+  🖱 Pointer, shows a cursor over the video; D-pad moves it
+  (accelerating while held, edge-scrolls the page), OK taps at the
+  cursor — native touch dispatch, so it lands inside the
+  cross-origin iframe like a finger tap — BACK/MENU exits to the
+  toolbar.
+
+### Fixed
+- Toolbar focus highlight was hard to see from the sofa: focused
+  button now gets a bright mauve fill, thick yellow border, dark
+  bold text and scale-up, and scrolls fully into view.
+
 ## [1.0.2] - 2026-12-20
 
 ### Fixed
