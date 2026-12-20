@@ -72,6 +72,29 @@ class AdBlocker(
             "github.com",
         )
 
+        /** Embed-server hosts: main-frame loads allowed on a real tap
+         *  ("Open in new window"), subframe loads always allowed. */
+        val EMBED_HOSTS: Set<String> = setOf(
+            "cinesrc.st", "vidsrc.to", "vidsrc.buzz", "vidlink.pro",
+            "vsembed.ru", "vidfast.vc", "2embed.cc", "flicky.host",
+            "medmedia03.wiki", "cdnm.ink", "vidapi.xyz", "embedo.cc",
+            "yapgrid.com", "nxsha.app",
+        )
+
+        /** Metadata/external hosts the player links to. These are on
+         *  the blocking allowlist (their subresources must load), but
+         *  a main-frame navigation to them must go to the browser:
+         *  IMDb/TMDb/YouTube render blank/bot-challenge pages inside
+         *  a WebView. Conflating the two lists caused the blank page. */
+        val EXTERNAL_HOSTS: Set<String> = setOf(
+            "themoviedb.org", "imdb.com", "epguides.com",
+            "youtube.com", "youtu.be", "google.com", "github.com",
+            "raw.githubusercontent.com", "greasemonkey.com",
+        )
+
+        fun hostMatches(host: String, domains: Set<String>): Boolean =
+            domains.any { host == it || host.endsWith(".$it") }
+
         /** Extract `||domain^` rules from an EasyList-format list. */
         fun parseFilterList(text: String): Set<String> {
             val out = HashSet<String>()
@@ -83,5 +106,49 @@ class AdBlocker(
             }
             return out
         }
+    }
+}
+
+/** Main-frame navigation policy, kept pure for unit tests. */
+object NavPolicy {
+    enum class Decision { LOAD_IN_APP, OPEN_EXTERNAL, BLOCK }
+
+    const val PLAYER_URL = "https://ibaciu6.github.io/rss-generator/player/"
+
+    fun isPlayerUrl(url: String): Boolean =
+        url.startsWith(PLAYER_URL) || url.startsWith(PLAYER_URL.removeSuffix("/"))
+
+    fun decide(
+        url: String,
+        isMainFrame: Boolean,
+        hasGesture: Boolean,
+        popupBlockEnabled: Boolean,
+    ): Decision {
+        // Subframe (embed iframe and its children): always load;
+        // ad/tracker filtering happens in shouldInterceptRequest.
+        if (!isMainFrame) return Decision.LOAD_IN_APP
+        if (isPlayerUrl(url)) return Decision.LOAD_IN_APP
+        val scheme = url.substringBefore(':', "").lowercase()
+        if (scheme == "about" || scheme == "blob" || scheme == "data") {
+            return Decision.LOAD_IN_APP
+        }
+        if (scheme == "javascript" || scheme == "file" || scheme == "content") {
+            return Decision.BLOCK
+        }
+        val userInitiated = hasGesture || !popupBlockEnabled
+        if (scheme != "http" && scheme != "https") {
+            // intent:/tel:/mailto: etc. only from a real tap.
+            return if (userInitiated) Decision.OPEN_EXTERNAL else Decision.BLOCK
+        }
+        val host = AdBlocker.hostOf(url) ?: return Decision.BLOCK
+        if (AdBlocker.hostMatches(host, AdBlocker.EMBED_HOSTS)) {
+            // "Open in new window" tap loads the embed top-level in
+            // the app (adblock still applies, BACK returns). A
+            // script-driven top navigation to an embed is a redirect.
+            return if (userInitiated) Decision.LOAD_IN_APP else Decision.BLOCK
+        }
+        // Metadata links (IMDb/TMDb/trailer/EpGuides) and every other
+        // external host: real tap -> browser, script redirect -> die.
+        return if (userInitiated) Decision.OPEN_EXTERNAL else Decision.BLOCK
     }
 }

@@ -26,7 +26,7 @@ sed 's|<manifest |<manifest package="ro.ibaciu.player" |' \
   --manifest "$OUT/AndroidManifest.xml" \
   -A app/src/main/assets \
   --min-sdk-version 26 --target-sdk-version 34 \
-  --version-code 1 --version-name 1.0 \
+  --version-code 2 --version-name 1.1 \
   "$OUT/res.zip"
 
 echo "== kotlin =="
