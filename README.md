@@ -110,15 +110,19 @@ the App Links `assetlinks.json` fingerprint valid. If the keystore
 is ever lost/replaced, update `assetlinks.json` on ibaciu6.github.io
 and expect users to uninstall/reinstall.
 
-Release steps:
+Release steps (automated by `.github/workflows/release.yml`):
 
 ```bash
 # 1. bump VERSION + CHANGELOG.md, commit, push/merge
-bash tools/run_tests.sh
-bash build.sh   # -> build/rss-player-vX.Y.Z.apk
-# 2. tag + publish (needs gh auth; Muse's GitHub connector cannot
-#    create releases or upload binary assets)
+# 2. tag and push — the workflow tests, builds, verifies the signing
+#    certificate, and creates the GitHub Release with the APK asset
 git tag vX.Y.Z && git push origin vX.Y.Z
-gh release create vX.Y.Z build/rss-player-vX.Y.Z.apk \
-  --title "Player vX.Y.Z" --notes-file <(sed -n "/^## \[X.Y.Z\]/,/^## \[/p" CHANGELOG.md | head -n -1)
+# …or trigger manually: gh workflow run release.yml
+# (builds the VERSION in the tree, creates/updates that release)
 ```
+
+One-time setup: the workflow signs with the repo secret
+`DEBUG_KEYSTORE_BASE64` (base64 of `build/debug.keystore`, never
+committed): `base64 -w0 debug.keystore | gh secret set
+DEBUG_KEYSTORE_BASE64`. It refuses to build without it rather than
+generate a new keystore with a different certificate.
