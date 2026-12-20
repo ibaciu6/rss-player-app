@@ -132,7 +132,28 @@ class AdBlocker(
     }
 }
 
-/** Main-frame navigation policy, kept pure for unit tests. */
+/**
+ * Navigation / popup policy, kept pure for unit tests.
+ *
+ * Modelled on the *behaviour* of Popup Blocker (strict)
+ * (schomery/popup-blocker, MPL-2.0 — no code copied): deny by
+ * default at request time, covering window.open, a[target=_blank]
+ * and form submission. The extension injects into every frame;
+ * a WebView cannot inject into a cross-origin embed iframe, so
+ * the equivalent enforcement here is native:
+ *  - onCreateWindow refused + multiple windows off (window.open,
+ *    target=_blank, form target=_blank from any frame);
+ *  - this policy for navigations: a click inside the embed
+ *    (VidFast overlay trap) still counts as a "user gesture" in
+ *    WebView, so gesture alone must never authorise leaving to
+ *    an unknown host — only the player, embed servers and the
+ *    known metadata hosts (IMDb/TMDb/trailer) may be reached,
+ *    everything else is a popup/popunder and dies here;
+ *  - subframe: embed loading (no gesture, redirects, nested
+ *    players) passes, but a gesture navigation of the iframe
+ *    itself to an unknown host is a click-hijack anchor and is
+ *    blocked; known ad/popup domains are blocked as documents.
+ */
 object NavPolicy {
     enum class Decision { LOAD_IN_APP, OPEN_EXTERNAL, BLOCK }
 
@@ -146,10 +167,9 @@ object NavPolicy {
         isMainFrame: Boolean,
         hasGesture: Boolean,
         popupBlockEnabled: Boolean,
+        isRedirect: Boolean = false,
+        isBlockedHost: Boolean = false,
     ): Decision {
-        // Subframe (embed iframe and its children): always load;
-        // ad/tracker filtering happens in shouldInterceptRequest.
-        if (!isMainFrame) return Decision.LOAD_IN_APP
         if (isPlayerUrl(url)) return Decision.LOAD_IN_APP
         val scheme = url.substringBefore(':', "").lowercase()
         if (scheme == "about" || scheme == "blob" || scheme == "data") {
@@ -158,21 +178,93 @@ object NavPolicy {
         if (scheme == "javascript" || scheme == "file" || scheme == "content") {
             return Decision.BLOCK
         }
-        val userInitiated = hasGesture || !popupBlockEnabled
-        if (scheme != "http" && scheme != "https") {
-            // intent:/tel:/mailto: etc. only from a real tap.
-            return if (userInitiated) Decision.OPEN_EXTERNAL else Decision.BLOCK
+        val host = AdBlocker.hostOf(url)
+        if (!isMainFrame) {
+            // Subframe (embed iframe and its children).
+            if (!popupBlockEnabled) return Decision.LOAD_IN_APP
+            if (scheme != "http" && scheme != "https") return Decision.BLOCK
+            if (host == null) return Decision.BLOCK
+            if (isBlockedHost) return Decision.BLOCK
+            val known = AdBlocker.hostMatches(host, AdBlocker.EMBED_HOSTS) ||
+                AdBlocker.hostMatches(host, AdBlocker.DEFAULT_ALLOWLIST)
+            // Gesture + unknown host + not a server redirect =
+            // click-hijack anchor navigating the iframe to an ad.
+            // Server/episode switches set the iframe src to an
+            // embed host (known), embed-internal loading has no
+            // gesture, CDN hops are redirects — all still pass.
+            if (hasGesture && !isRedirect && !known) return Decision.BLOCK
+            return Decision.LOAD_IN_APP
         }
-        val host = AdBlocker.hostOf(url) ?: return Decision.BLOCK
+        // Main frame.
+        if (scheme != "http" && scheme != "https") {
+            // intent:/market: from an embed click trap must not
+            // launch other apps; only plain contact schemes from
+            // a real tap leave the app.
+            val contact = scheme == "mailto" || scheme == "tel" || scheme == "sms"
+            return if (contact && (hasGesture || !popupBlockEnabled)) {
+                Decision.OPEN_EXTERNAL
+            } else if (!popupBlockEnabled && hasGesture) {
+                Decision.OPEN_EXTERNAL
+            } else Decision.BLOCK
+        }
+        if (host == null) return Decision.BLOCK
+        if (popupBlockEnabled && isBlockedHost) return Decision.BLOCK
+        val userInitiated = hasGesture || !popupBlockEnabled
         if (AdBlocker.hostMatches(host, AdBlocker.EMBED_HOSTS)) {
             // "Open in new window" tap loads the embed top-level in
             // the app (adblock still applies, BACK returns). A
             // script-driven top navigation to an embed is a redirect.
             return if (userInitiated) Decision.LOAD_IN_APP else Decision.BLOCK
         }
-        // Metadata links (IMDb/TMDb/trailer/EpGuides) and every other
-        // external host: real tap -> browser, script redirect -> die.
-        return if (userInitiated) Decision.OPEN_EXTERNAL else Decision.BLOCK
+        if (AdBlocker.hostMatches(host, AdBlocker.EXTERNAL_HOSTS)) {
+            // Metadata links (IMDb/TMDb/trailer/EpGuides): real tap
+            // -> browser, script redirect -> die.
+            return if (userInitiated) Decision.OPEN_EXTERNAL else Decision.BLOCK
+        }
+        // Unknown external host. With the strict blocker on this is
+        // a popup/popunder even when a click supplied the gesture
+        // (VidFast overlay trap) — deny by default, like the
+        // extension. Blocker off: old behaviour, tap opens browser.
+        return if (!popupBlockEnabled && hasGesture) {
+            Decision.OPEN_EXTERNAL
+        } else Decision.BLOCK
+    }
+}
+
+/**
+ * Top-frame injection mirroring the extension's three methods
+ * (own implementation): neutralise window.open so it cannot be
+ * restored, strip target=_blank/_top/_parent from anchors, and
+ * stop forms submitting into a new/top window. Cross-origin
+ * embed frames cannot be injected; NavPolicy + onCreateWindow
+ * cover those natively.
+ */
+object PopupScript {
+    fun script(tvCss: String, popupBlockEnabled: Boolean): String {
+        val block = if (popupBlockEnabled) """
+                      try{Object.defineProperty(window,'open',
+                        {value:function(){return null;},writable:false,configurable:false});}
+                      catch(e){window.open=function(){return null;};}
+                      document.addEventListener('submit',function(e){
+                        var f=e.target;
+                        if(f&&f.target&&f.target!=='_self'){f.removeAttribute('target');}
+                      },{capture:true});
+        """.trimIndent() else ""
+        return """
+                    (function(){
+                      if(window.__rssPlayerInjected)return;
+                      window.__rssPlayerInjected=true;
+                      var s=document.createElement('style');
+                      s.textContent='.setup-box{display:none!important}$tvCss';
+                      document.head.appendChild(s);
+                      document.addEventListener('click',function(e){
+                        var a=e.target.closest&&e.target.closest(
+                          'a[target="_blank"],a[target="_top"],a[target="_parent"]');
+                        if(a)a.removeAttribute('target');
+                      },{capture:true,passive:true});
+                      $block
+                    })();
+                """.trimIndent()
     }
 }
 

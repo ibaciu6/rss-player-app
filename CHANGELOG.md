@@ -4,6 +4,26 @@ All notable changes to the Player app. Semantic versioning;
 `VERSION` is the source of truth, releases are tagged `vX.Y.Z`
 with the APK attached as `rss-player-vX.Y.Z.apk`.
 
+## [1.0.6] - 2026-12-20
+
+### Fixed
+- VidFast (and similar embed) click-trap popups on Android: tapping
+  the iframe overlay counted as a user gesture, so the navigation
+  guard sent the ad landing page to the browser. The strict popup
+  blocker now denies by default at request time — modelled on the
+  behaviour of Popup Blocker (strict) (schomery/popup-blocker,
+  MPL-2.0; no code copied) covering `window.open`,
+  `a[target=_blank]` and form submission. A WebView cannot inject
+  into a cross-origin embed, so enforcement is native: window
+  creation refused, main-frame navigation only to the player,
+  embed servers or known metadata hosts (IMDb/TMDb/trailer) even
+  with a gesture, iframe click-hijack navigations to unknown
+  hosts blocked, `intent:`/`market:` traps blocked, known popup
+  domains blocked as documents, `beforeunload` prompts suppressed.
+  Blocked popups are counted in Options with a throttled
+  "Popup blocked" toast. Turning the popup blocker off in Options
+  restores the old tap-opens-browser behaviour.
+
 ## [1.0.5] - 2026-12-20
 
 ### Added
