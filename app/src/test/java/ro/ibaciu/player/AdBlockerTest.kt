@@ -79,6 +79,30 @@ fun main() {
     nav("javascript blocked", "javascript:alert(1)", true, true,
         NavPolicy.Decision.BLOCK)
 
+    // Fire TV perf: media fast-path + host cache + refresh deferral.
+    check("hls manifest fast-path", PerfPolicy.isMediaPath("https://cdn.x/v.m3u8?tok=1"), true)
+    check("hls segment fast-path", PerfPolicy.isMediaPath("/seg-001.ts"), true)
+    check("dash segment fast-path", PerfPolicy.isMediaPath("https://cdn.x/chunk.m4s"), true)
+    check("mp4 not fast-pathed (ad pre-roll)", PerfPolicy.isMediaPath("https://ads.x/pre.mp4"), false)
+    check("script not fast-pathed", PerfPolicy.isMediaPath("https://x/ad.js"), false)
+    check("segment on blocked host bypasses", blocker.isBlocked("https://doubleclick.net/v.ts"), false)
+    check("mp4 on blocked host still blocked", blocker.isBlocked("https://doubleclick.net/v.mp4"), true)
+    check("host check blocked", blocker.isBlockedHost("stats.g.doubleclick.net"), true)
+    check("host check cached repeat", blocker.isBlockedHost("stats.g.doubleclick.net"), true)
+    check("host check allowlisted", blocker.isBlockedHost("cdn.vidfast.vc"), false)
+    check("host check null", blocker.isBlockedHost(null), false)
+    check("first launch no filter refresh",
+        PerfPolicy.filterRefreshDelayMs(0, 1_000_000, 1000) == -1L, true)
+    check("fresh lists no refresh",
+        PerfPolicy.filterRefreshDelayMs(999_500, 1_000_000, 1000) == -1L, true)
+    check("stale lists refresh delayed",
+        PerfPolicy.filterRefreshDelayMs(1, 1_000_000, 1000) == 120_000L, true)
+    check("tv UA drops wv+mobile",
+        PerfPolicy.tvUserAgent("Mozilla/5.0 (Linux; Android 9; AFT; wv) AppleWebKit Mobile Safari/537")
+            .contains("wv") == false, true)
+    check("tv UA safari not mobile",
+        PerfPolicy.tvUserAgent("x Mobile Safari/537").contains("Mobile"), false)
+
     if (failures > 0) {
         println("$failures FAILURES")
         kotlin.system.exitProcess(1)

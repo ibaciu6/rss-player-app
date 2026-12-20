@@ -14,6 +14,7 @@
         android:banner="@drawable/ic_launcher"
         android:theme="@android:style/Theme.Material.NoActionBar"
         android:usesCleartextTraffic="false"
+        android:hardwareAccelerated="true"
         android:allowBackup="false">
 
         <activity
@@ -21,7 +22,8 @@
             android:exported="true"
             android:launchMode="singleTask"
             android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize"
-            android:windowSoftInputMode="adjustResize">
+            android:windowSoftInputMode="adjustResize"
+            android:hardwareAccelerated="true">
 
             <!-- Normal launcher (phone) + leanback launcher (Fire TV). -->
             <intent-filter>
