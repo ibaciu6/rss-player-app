@@ -1,15 +1,40 @@
-# Player app (Android / Fire TV)
+<div align="center">
+  <h1>▶️ RSS Player</h1>
+  <p><strong>Android / Fire TV wrapper for the rss-generator player, with built-in ad blocking and a strict popup blocker.</strong></p>
+  <p>Companion app for <a href="https://github.com/ibaciu6/rss-generator">rss-generator</a> — opens the <a href="https://ibaciu6.github.io/rss-generator/player/">web player</a> in a native WebView the app fully controls.</p>
 
-Native wrapper for https://ibaciu6.github.io/rss-generator/player/ with
-built-in ad blocking and a strict popup blocker. Package `ro.ibaciu.player`,
-minSdk 26, Catppuccin Mocha chrome, D-pad friendly (leanback launcher entry,
-so it also sideloads on a Fire TV Stick).
+  <a href="https://github.com/ibaciu6/rss-player-app/releases/latest"><img src="https://img.shields.io/github/v/release/ibaciu6/rss-player-app?style=flat-square" alt="Latest release"></a>
+  <a href="https://github.com/ibaciu6/rss-player-app/actions"><img src="https://img.shields.io/github/actions/workflow/status/ibaciu6/rss-player-app/release.yml?style=flat-square" alt="Release workflow"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/ibaciu6/rss-player-app?style=flat-square" alt="Licence"></a>
+</div>
+
+---
+
+## Documentation
+
+| Doc | Read it when |
+|---|---|
+| [`CHANGELOG.md`](CHANGELOG.md) | What changed in each release. |
+| [`CONTRIBUTING.md`](CONTRIBUTING.md) | Reporting bugs or sending changes. |
+| [`SECURITY.md`](SECURITY.md) | Reporting a vulnerability or handling secrets/signing keys. |
+| [`LEGAL.md`](LEGAL.md) | Terms, privacy, acceptable use, third-party attribution. |
+| [`LICENSE`](LICENSE) | Apache-2.0 licence for the code in this repository. |
+
+---
 
 ## Why native
 
 Media servers refuse playback in a sandboxed iframe, and a web page cannot
-block popups/ads inside a cross-origin embed. In a WebView the app controls
-the whole stack:
+block popups/ads inside a cross-origin embed. Desktop browsers solve this
+with uBlock Origin + a strict popup blocker; Android Chrome has no
+extensions and Fire TV's Silk browser has none either. In a WebView the
+app controls the whole stack, so the blocking moves into the app.
+
+Package `ro.ibaciu.player`, minSdk 26 (Android 8+), Catppuccin Mocha
+chrome, D-pad friendly with a leanback launcher entry, so the same APK
+sideloads on a phone and a Fire TV Stick.
+
+## Features
 
 - **Strict popup blocker** — multiple windows off, JavaScript cannot open
   windows automatically, `onCreateWindow` always refused, `window.open`
@@ -24,6 +49,7 @@ the whole stack:
   auto-refresh weekly in-app (Options → Update filter lists now).
   Embed-server domains from the player registry are allowlisted and are
   never blocked, so playback traffic to a chosen server always passes.
+- **App Links** — player URLs open the app automatically (see below).
 - Fullscreen video, keep-screen-on, back navigation, state restore,
   Options menu (adblock/popup toggles, blocked counter, clear data).
 - In-app page tweaks: the player's desktop Setup button (userscript /
@@ -45,72 +71,85 @@ player URL.
 
 ## Install (sideload)
 
-1. Copy `player-app-debug.apk` to the phone (or Fire TV via Downloader /
-   `adb install`).
+Download the APK from the
+[latest release](https://github.com/ibaciu6/rss-player-app/releases/latest).
+
+**Phone**
+
+1. Copy `rss-player-vX.Y.Z.apk` to the phone (or download it there).
 2. Open it; allow "install unknown apps" for your file manager/browser
    when Android asks.
 3. Launch **Player**, or open a player URL.
 
-Fire TV: enable Developer options → Install unknown apps for Downloader,
-then sideload the APK; it appears in Your Apps (leanback entry included).
-MENU key opens Options; BACK exits fullscreen / goes back.
+**Fire TV**
+
+1. Install **Downloader** from the Amazon Appstore.
+2. Settings → My Fire TV → Developer options → Install unknown apps →
+   allow Downloader. (No Developer options? Settings → My Fire TV →
+   About → click the device name 7 times.)
+3. Download the APK in Downloader, or sideload with
+   `adb install rss-player-vX.Y.Z.apk`.
+4. It appears in Your Apps (leanback entry included). MENU key opens
+   Options; BACK exits fullscreen / goes back.
+
+Updates install over the previous version — every release is signed with
+the same certificate (see [Signing](#signing)).
 
 ## Opening automatically from the player URL (App Links)
 
 The manifest declares an `autoVerify` intent filter for
-`https://ibaciu6.github.io/rss-generator/player*`. For Android to open
-the app automatically (no chooser), the file `assetlinks.json` in this
-project must be published at:
+`https://ibaciu6.github.io/rss-generator/player*`, and
+[`assetlinks.json`](assetlinks.json) is published at
+<https://ibaciu6.github.io/.well-known/assetlinks.json> (from the
+**ibaciu6.github.io** root repo, `.well-known/assetlinks.json`), naming
+package `ro.ibaciu.player` and the SHA-256 of the signing certificate
+(`0B:D8:AE:8D:…:15:D9`). Android verifies that pair and opens player
+URLs in the app with no chooser.
 
-    https://ibaciu6.github.io/.well-known/assetlinks.json
-
-i.e. committed to the **ibaciu6.github.io** root repo as
-`.well-known/assetlinks.json`. It names package `ro.ibaciu.player` and
-the SHA-256 of the signing certificate of the delivered debug APK
-(`0B:D8:AE:8D:…:15:D9`). If a release keystore is ever used, its
-fingerprint must be added there too, or verification breaks.
-
-Until that file is live: Android may show a chooser, or open the browser.
-Workaround on the phone: Settings → Apps → Player → Open by default →
-Open supported links → enable, and add ibaciu6.github.io.
+If verification has not run yet (e.g. the app was installed before the
+file was live): Settings → Apps → Player → Open by default → Open
+supported links → enable, and add ibaciu6.github.io. Reinstalling also
+re-triggers verification.
 
 Note: links tapped inside some apps (Inoreader included) may open in a
 Custom Tab / in-app browser instead of firing an App Link, depending on
 that app. The feed's player link behaviour there is outside this app's
 control; launching Player directly always works.
 
-## Build
+## Build from source
 
 - Normal: Android Studio / Gradle (`settings.gradle.kts`, AGP 8.5.2,
   Kotlin 2.0.20) → `assembleDebug`.
-- This environment: `bash build.sh` (aapt2 → kotlinc → d8 → zipalign →
-  apksigner) because the sandbox proxy breaks Gradle/sdkmanager
-  dependency resolution. Toolchain lives in `toolchain/` (JDK 17,
-  Android SDK 34, Kotlin 2.0.20) and can be deleted/regenerated.
-- Tests: `bash tools/run_tests.sh` (blocker matching + filter parsing).
+- Scripted: `bash build.sh` (aapt2 → kotlinc → d8 → zipalign →
+  apksigner) with JDK 17, Android SDK 34 and Kotlin 2.0.20 on PATH —
+  this is the path CI uses.
+- Tests: `bash tools/run_tests.sh` (blocker matching, filter parsing,
+  navigation policy).
 - Refresh bundled domains: `tools/extract_domains.py` against fresh
   EasyList/EasyPrivacy downloads.
 
-The delivered APK is debug-signed. That is fine for personal sideloading;
-keep the same keystore (`build/debug.keystore`) for updates, or Android
-will refuse to install over the old version.
+## Signing
+
+Releases are debug-signed with one long-lived keystore, kept out of
+version control and supplied to CI as the `DEBUG_KEYSTORE_BASE64`
+repository secret. That is fine for personal sideloading, and keeping
+the **same** certificate is load-bearing: it is what lets updates
+install over the old version and keeps the App Links
+`assetlinks.json` fingerprint valid. Never commit the keystore; if it
+is ever lost/replaced, update `assetlinks.json` on ibaciu6.github.io
+and expect users to uninstall/reinstall. See
+[`SECURITY.md`](SECURITY.md).
 
 ## Versioning & releases
 
 Semantic versioning. `VERSION` (repo root) is the single source of
 truth; `versionName` is its contents and
 `versionCode = major*10000 + minor*100 + patch` (derived in both
-`build.sh` and Gradle). Every release: bump `VERSION`, add a
-`CHANGELOG.md` entry, build, tag `vX.Y.Z`, and publish the APK as a
-GitHub Release asset named `rss-player-vX.Y.Z.apk`.
+`build.sh` and Gradle). Every release is tagged `vX.Y.Z` and published
+on GitHub Releases with the APK attached as `rss-player-vX.Y.Z.apk`;
+changes are recorded in [`CHANGELOG.md`](CHANGELOG.md).
 
-Signing: always the same debug keystore (`build/debug.keystore`,
-never committed). Same certificate keeps install-over updates and
-the App Links `assetlinks.json` fingerprint valid. If the keystore
-is ever lost/replaced, update `assetlinks.json` on ibaciu6.github.io
-and expect users to uninstall/reinstall.
-
-Release steps (automated by `.github/workflows/release.yml`):
+Releases are automated by `.github/workflows/release.yml`:
 
 ```bash
 # 1. bump VERSION + CHANGELOG.md, commit, push/merge
@@ -121,8 +160,18 @@ git tag vX.Y.Z && git push origin vX.Y.Z
 # (builds the VERSION in the tree, creates/updates that release)
 ```
 
-One-time setup: the workflow signs with the repo secret
-`DEBUG_KEYSTORE_BASE64` (base64 of `build/debug.keystore`, never
-committed): `base64 -w0 debug.keystore | gh secret set
-DEBUG_KEYSTORE_BASE64`. It refuses to build without it rather than
-generate a new keystore with a different certificate.
+The workflow refuses to build if the `DEBUG_KEYSTORE_BASE64` secret is
+missing, rather than generate a new keystore with a different
+certificate.
+
+## Privacy
+
+No accounts, no analytics, no telemetry, no data collection. The only
+network traffic is the player page, the embed servers you choose, and
+the weekly filter-list refresh. Details in [`LEGAL.md`](LEGAL.md).
+
+## Licence
+
+Apache-2.0 — see [`LICENSE`](LICENSE). Bundled filter-list data comes
+from EasyList/EasyPrivacy under their own licences; see
+[`LEGAL.md`](LEGAL.md#third-party-attribution).
