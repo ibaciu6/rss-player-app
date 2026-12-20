@@ -215,3 +215,44 @@ object PerfPolicy {
         .replace("Mobile Safari", "Safari")
         .replace(" Mobile/", " /")
 }
+
+/** Pure virtual-pointer policy (Fire TV cursor), testable off-device. */
+object PointerPolicy {
+    data class Pos(val x: Float, val y: Float)
+
+    /** Cursor speed in px/s: precise at first, accelerates while the
+     *  D-pad direction is held so crossing a 1080p screen is quick
+     *  but landing on a small subtitle/quality button stays doable. */
+    fun speedPxPerSec(heldMs: Long, density: Float): Float {
+        val t = (heldMs.coerceIn(0L, 1200L) / 1200f)
+        val dpPerSec = 260f + (1150f - 260f) * t * t
+        return dpPerSec * density
+    }
+
+    /** Move [pos] by direction (-1/0/1 per axis) for [dtMs], clamped
+     *  to the viewport with a small margin so the cursor ring stays
+     *  visible at the edges. */
+    fun move(
+        pos: Pos, dirX: Int, dirY: Int, dtMs: Long, heldMs: Long,
+        width: Int, height: Int, density: Float, marginPx: Float,
+    ): Pos {
+        if (width <= 0 || height <= 0) return pos
+        val dist = speedPxPerSec(heldMs, density) * dtMs / 1000f
+        // Normalise diagonals so they are not sqrt(2) faster.
+        val scale = if (dirX != 0 && dirY != 0) 0.7071f else 1f
+        return Pos(
+            (pos.x + dirX * dist * scale).coerceIn(marginPx, (width - marginPx).coerceAtLeast(marginPx)),
+            (pos.y + dirY * dist * scale).coerceIn(marginPx, (height - marginPx).coerceAtLeast(marginPx)),
+        )
+    }
+
+    /** Edge-scroll delta (px) when pushing the cursor against the
+     *  top/bottom edge: lets the pointer scroll the page (server
+     *  chips, episode list) without leaving pointer mode. */
+    fun edgeScrollPx(pos: Pos, dirY: Int, height: Int, density: Float): Int {
+        if (height <= 0 || dirY == 0) return 0
+        val edge = 28f * density
+        val atEdge = (dirY < 0 && pos.y <= edge) || (dirY > 0 && pos.y >= height - edge)
+        return if (atEdge) (dirY * 14f * density).toInt() else 0
+    }
+}

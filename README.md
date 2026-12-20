@@ -123,10 +123,18 @@ Download the APK from the
 
 Once media loads, D-pad focus lives inside the embed iframe. To get
 out: **MENU** (or first **BACK** on the player page) opens a native
-toolbar — ▶ Video, Next server, Servers, Open embed, ◀ Ep / Ep ▶,
-Back, Options — intercepted before the WebView, so it works from
-inside the iframe. **BACK** again, ✕ Close, or ▶ Video returns focus
-to the video. In fullscreen, BACK exits fullscreen first.
+toolbar — ▶ Video, 🖱 Pointer, Next server, Servers, Open embed,
+◀ Ep / Ep ▶, Back, Options — intercepted before the WebView, so it
+works from inside the iframe. **BACK** again, ✕ Close, or ▶ Video
+returns focus to the video. In fullscreen, BACK exits fullscreen
+first.
+
+**Pointer mode** (for the embed's own play/pause, subtitles and
+server/quality/bitrate menus, which D-pad focus cannot reach):
+**long-press MENU**, or MENU → **🖱 Pointer**. A cursor appears over
+the video — D-pad moves it (hold to accelerate, push against the
+top/bottom edge to scroll), **OK taps** at the cursor, **BACK**
+exits back to the toolbar.
 
 Playback still rough on a Stick? Prefer a wired connection if you
 can, close other apps, and pick a lower quality in the embed's own
