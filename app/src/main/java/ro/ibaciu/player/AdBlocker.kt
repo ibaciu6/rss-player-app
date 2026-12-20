@@ -23,15 +23,35 @@ class AdBlocker(
     @Volatile var blockedCount: Long = 0
         private set
 
+    // Per-host decision cache: HLS/DASH playback fires hundreds of
+    // segment requests at the same CDN host; suffix-walking the
+    // 97k-domain set for every chunk is wasted CPU on a Fire TV
+    // Stick. Decisions are host-only, so caching them is exact.
+    private val hostCache = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
+
     fun isBlocked(url: String?): Boolean {
         if (url.isNullOrBlank()) return false
+        // Media fast-path before any URI parsing: manifests/segments
+        // are the playback itself (see PerfPolicy.isMediaPath).
+        if (PerfPolicy.isMediaPath(url)) return false
         val host = hostOf(url) ?: return false
-        if (matchesSuffix(host, allowlist)) return false
-        if (matchesSuffix(host, blockedDomains)) {
-            blockedCount++
-            return true
+        return isBlockedHost(host)
+    }
+
+    /** Host-only check for shouldInterceptRequest, which already has
+     *  a parsed Uri — avoids re-parsing every request URL. */
+    fun isBlockedHost(host: String?): Boolean {
+        if (host.isNullOrBlank()) return false
+        val h = host.lowercase().trimEnd('.')
+        hostCache[h]?.let { cached ->
+            if (cached) blockedCount++
+            return cached
         }
-        return false
+        val blocked = !matchesSuffix(h, allowlist) && matchesSuffix(h, blockedDomains)
+        if (hostCache.size > 512) hostCache.clear()
+        hostCache[h] = blocked
+        if (blocked) blockedCount++
+        return blocked
     }
 
     /** True when [host] equals an entry or is a subdomain of one. */
@@ -92,15 +112,18 @@ class AdBlocker(
             "raw.githubusercontent.com", "greasemonkey.com",
         )
 
+        private val FILTER_RULE =
+            Regex("""^\|\|([a-z0-9][a-z0-9.-]*\.[a-z]{2,})\^""", RegexOption.IGNORE_CASE)
+
         fun hostMatches(host: String, domains: Set<String>): Boolean =
             domains.any { host == it || host.endsWith(".$it") }
 
         /** Extract `||domain^` rules from an EasyList-format list. */
         fun parseFilterList(text: String): Set<String> {
             val out = HashSet<String>()
-            val rule = Regex("""^\|\|([a-z0-9][a-z0-9.-]*\.[a-z]{2,})\^""", RegexOption.IGNORE_CASE)
             for (line in text.lineSequence()) {
-                val m = rule.find(line.trim()) ?: continue
+                if (!line.startsWith("||")) continue
+                val m = FILTER_RULE.find(line) ?: continue
                 val domain = m.groupValues[1].lowercase()
                 if ('*' !in domain) out.add(domain)
             }
@@ -151,4 +174,44 @@ object NavPolicy {
         // external host: real tap -> browser, script redirect -> die.
         return if (userInitiated) Decision.OPEN_EXTERNAL else Decision.BLOCK
     }
+}
+
+/** Pure performance policy helpers, kept testable off-device. */
+object PerfPolicy {
+    private val MEDIA_EXTENSIONS = listOf(
+        ".m3u8", ".mpd", ".ts", ".m4s", ".m4v", ".key",
+    )
+
+    /**
+     * True for HLS/DASH manifests and segments. These bypass adblock
+     * matching entirely: intercepting/analysing every video chunk on
+     * a low-power TV stick costs CPU in the playback hot path, and a
+     * segment host is either the chosen embed's CDN (allowlisted
+     * anyway) or unknown (would pass anyway). Whole-file formats
+     * (.mp4/.webm) are deliberately NOT fast-pathed — ad pre-rolls
+     * use them and they are one request, not hundreds.
+     */
+    fun isMediaPath(urlOrPath: String): Boolean {
+        val path = urlOrPath.substringBefore('?').substringBefore('#')
+            .lowercase()
+        return MEDIA_EXTENSIONS.any { path.endsWith(it) }
+    }
+
+    /**
+     * Filter-list refresh must never compete with first playback:
+     * never on first launch (bundled list is fresh), then weekly.
+     * Returns delay in ms before refreshing, or -1 to skip.
+     */
+    fun filterRefreshDelayMs(lastUpdatedMs: Long, nowMs: Long, maxAgeMs: Long): Long = when {
+        lastUpdatedMs <= 0L -> -1L
+        nowMs - lastUpdatedMs > maxAgeMs -> 120_000L // 2 min after launch
+        else -> -1L
+    }
+
+    /** TV user agent: drop the WebView/mobile markers so embeds serve
+     *  their TV/desktop player instead of a phone layout. */
+    fun tvUserAgent(ua: String): String = ua
+        .replace("; wv", "")
+        .replace("Mobile Safari", "Safari")
+        .replace(" Mobile/", " /")
 }

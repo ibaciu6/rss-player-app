@@ -117,8 +117,20 @@ Download the APK from the
    About → click the device name 7 times.)
 3. Download the APK in Downloader, or sideload with
    `adb install rss-player-vX.Y.Z.apk`.
-4. It appears in Your Apps (leanback entry included). MENU key opens
-   Options; BACK exits fullscreen / goes back.
+4. It appears in Your Apps (leanback entry included).
+
+### Remote keys (Fire TV)
+
+Once media loads, D-pad focus lives inside the embed iframe. To get
+out: **MENU** (or first **BACK** on the player page) opens a native
+toolbar — ▶ Video, Next server, Servers, Open embed, ◀ Ep / Ep ▶,
+Back, Options — intercepted before the WebView, so it works from
+inside the iframe. **BACK** again, ✕ Close, or ▶ Video returns focus
+to the video. In fullscreen, BACK exits fullscreen first.
+
+Playback still rough on a Stick? Prefer a wired connection if you
+can, close other apps, and pick a lower quality in the embed's own
+settings — the app cannot set quality inside a cross-origin player.
 
 Updates install over the previous version — every release is signed with
 the same certificate (see [Signing](#signing)). With Obtainium this is

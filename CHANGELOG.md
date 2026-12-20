@@ -4,6 +4,25 @@ All notable changes to the Player app. Semantic versioning;
 `VERSION` is the source of truth, releases are tagged `vX.Y.Z`
 with the APK attached as `rss-player-vX.Y.Z.apk`.
 
+## [1.0.2] - 2026-12-20
+
+### Fixed
+- Fire TV Stick playback sluggish/unwatchable: HLS/DASH manifests
+  and segments (and range requests) now bypass adblock matching
+  entirely instead of URL-parsing + suffix-matching every video
+  chunk; per-host block decisions are cached; filter-list refresh
+  no longer runs on first launch (bundled lists are fresh) and is
+  delayed 2 minutes when due, so it never competes with playback;
+  hardware acceleration declared, renderer priority pinned
+  important, offscreen pre-raster on, phone viewport/zoom machinery
+  and page animations/transitions disabled on TV, progress-bar
+  updates throttled, injected page script made one-time/passive.
+- Remote focus trapped in the embed iframe: MENU (and first BACK on
+  the player page) now opens a native toolbar — Video, Next server,
+  Servers, Open embed, Prev/Next episode, Back, Options — intercepted
+  before the WebView so it works from inside the iframe. BACK again
+  (or ▶ Video) returns focus to the video deliberately.
+
 ## [1.0.1] - 2026-12-20
 
 ### Fixed
