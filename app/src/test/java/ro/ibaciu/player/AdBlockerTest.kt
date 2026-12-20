@@ -74,8 +74,41 @@ fun main() {
         NavPolicy.Decision.LOAD_IN_APP)
     nav("popup blocker off allows external", "https://www.imdb.com/title/tt1/", true, false,
         NavPolicy.Decision.OPEN_EXTERNAL, popups = false)
-    nav("intent tap external", "intent://scan#Intent;scheme=zxing;end", true, true,
-        NavPolicy.Decision.OPEN_EXTERNAL)
+    nav("intent click trap blocked", "intent://scan#Intent;scheme=zxing;end", true, true,
+        NavPolicy.Decision.BLOCK)
+    // VidFast click-trap patterns: gesture supplied by tapping the
+    // embed overlay must not authorise leaving to an ad host.
+    nav("vidfast overlay popup blocked despite gesture",
+        "https://ads.example.net/landing", true, true, NavPolicy.Decision.BLOCK)
+    nav("unknown external blocked despite gesture",
+        "https://unknown.example.org/x", true, true, NavPolicy.Decision.BLOCK)
+    nav("unknown external allowed when blocker off",
+        "https://unknown.example.org/x", true, true,
+        NavPolicy.Decision.OPEN_EXTERNAL, popups = false)
+    nav("market click trap blocked",
+        "market://details?id=com.example", true, true, NavPolicy.Decision.BLOCK)
+    nav("iframe click-hijack to ad blocked",
+        "https://ads.example.net/pop", false, true, NavPolicy.Decision.BLOCK)
+    nav("iframe server switch loads",
+        "https://cinesrc.st/embed/550", false, true, NavPolicy.Decision.LOAD_IN_APP)
+    check("iframe redirect chain loads",
+        NavPolicy.decide("https://cdn.example.net/player", false, true, true,
+            isRedirect = true) == NavPolicy.Decision.LOAD_IN_APP, true)
+    check("iframe known popup domain blocked",
+        NavPolicy.decide("https://popads.net/pop", false, false, true,
+            isBlockedHost = true) == NavPolicy.Decision.BLOCK, true)
+    check("main known popup domain blocked despite gesture",
+        NavPolicy.decide("https://popads.net/pop", true, true, true,
+            isBlockedHost = true) == NavPolicy.Decision.BLOCK, true)
+    val popupScript = PopupScript.script("", true)
+    check("script neutralises window.open",
+        popupScript.contains("defineProperty(window,'open'"), true)
+    check("script strips _blank/_top/_parent",
+        popupScript.contains("a[target=\"_top\"]"), true)
+    check("script stops form new-window submit",
+        popupScript.contains("addEventListener('submit'"), true)
+    check("script respects blocker off",
+        PopupScript.script("", false).contains("defineProperty"), false)
     nav("javascript blocked", "javascript:alert(1)", true, true,
         NavPolicy.Decision.BLOCK)
 

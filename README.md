@@ -37,13 +37,19 @@ sideloads on a phone and a Fire TV Stick.
 
 ## Features
 
-- **Strict popup blocker** — multiple windows off, JavaScript cannot open
-  windows automatically, `onCreateWindow` always refused, `window.open`
-  neutralised on the player page.
-- **Redirect guard** — main-frame navigation away from the player / embed /
-  known-metadata hosts is blocked unless it came from a real tap on an
-  external link (IMDb/TMDb/trailer), which opens in the browser instead.
-  Script-driven redirects (the classic embed ad trick) die here.
+- **Strict popup blocker** — deny by default at request time, modelled
+  on Popup Blocker (strict)'s behaviour (`window.open`,
+  `a[target=_blank]`, form submission; MPL-2.0, no code copied):
+  multiple windows off, `onCreateWindow` always refused, `window.open`
+  neutralised on the player page, form/new-window targets stripped,
+  `beforeunload` traps suppressed, blocked popups counted in Options.
+- **Redirect guard** — main-frame navigation only ever reaches the
+  player, an embed server, or a known-metadata host (IMDb/TMDb/trailer,
+  opened in the browser on a real tap). A click inside the embed
+  overlay (VidFast click trap) counts as a gesture in WebView, so
+  gesture alone never authorises leaving to an unknown host;
+  iframe click-hijack navigations and `intent:`/`market:` traps die
+  here too.
 - **Ad/tracker blocking** — `shouldInterceptRequest` blocks ~97k domains
   bundled from EasyList + EasyPrivacy `||domain^` rules plus curated
   popup networks (popads, propellerads, adsterra, exoclick, …). Lists

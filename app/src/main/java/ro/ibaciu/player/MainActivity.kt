@@ -67,6 +67,8 @@ class MainActivity : Activity() {
     private lateinit var toolbar: HorizontalScrollView
     private var isTv: Boolean = false
     private var lastProgress: Int = -1
+    private var blockedPopups: Long = 0
+    private var lastPopupToastMs: Long = 0
     private val mainHandler = Handler(Looper.getMainLooper())
     private lateinit var prefs: SharedPreferences
     @Volatile private var blocker: AdBlocker? = null
@@ -691,12 +693,15 @@ class MainActivity : Activity() {
             // navigation allowlist — IMDb/TMDb are allowlisted for
             // subresources but render blank inside a WebView, so
             // main-frame taps on them go to the browser (NavPolicy).
-            return when (NavPolicy.decide(
-                url, request.isForMainFrame, request.hasGesture(), popupBlockEnabled,
-            )) {
+            val decision = NavPolicy.decide(
+                url, request.isForMainFrame, request.hasGesture(),
+                popupBlockEnabled, request.isRedirect,
+                blocker?.isBlockedHost(request.url.host) == true,
+            )
+            return when (decision) {
                 NavPolicy.Decision.LOAD_IN_APP -> false
                 NavPolicy.Decision.OPEN_EXTERNAL -> { openExternal(url); true }
-                NavPolicy.Decision.BLOCK -> true
+                NavPolicy.Decision.BLOCK -> { noteBlockedPopup(); true }
             }
         }
 
@@ -725,20 +730,7 @@ class MainActivity : Activity() {
                     "*{animation:none!important;transition:none!important;" +
                         "backdrop-filter:none!important;scroll-behavior:auto!important}"
                 } else ""
-                val script = """
-                    (function(){
-                      if(window.__rssPlayerInjected)return;
-                      window.__rssPlayerInjected=true;
-                      var s=document.createElement('style');
-                      s.textContent='.setup-box{display:none!important}$tvCss';
-                      document.head.appendChild(s);
-                      document.addEventListener('click',function(e){
-                        var a=e.target.closest&&e.target.closest('a[target="_blank"]');
-                        if(a)a.removeAttribute('target');
-                      },{capture:true,passive:true});
-                      ${if (popupBlockEnabled) "window.open=function(){return null;};" else ""}
-                    })();
-                """.trimIndent()
+                val script = PopupScript.script(tvCss, popupBlockEnabled)
                 view.evaluateJavascript(script, null)
             }
         }
@@ -753,7 +745,21 @@ class MainActivity : Activity() {
         override fun onCreateWindow(
             view: WebView, isDialog: Boolean, isUserGesture: Boolean,
             resultMsg: android.os.Message,
-        ): Boolean = !popupBlockEnabled && super.onCreateWindow(view, isDialog, isUserGesture, resultMsg)
+        ): Boolean {
+            if (popupBlockEnabled) noteBlockedPopup()
+            return !popupBlockEnabled &&
+                super.onCreateWindow(view, isDialog, isUserGesture, resultMsg)
+        }
+
+        // Embeds use beforeunload to trap navigation / show
+        // "stay on page" dialogs; never let them prompt.
+        override fun onJsBeforeUnload(
+            view: WebView, url: String, message: String,
+            result: android.webkit.JsResult,
+        ): Boolean {
+            result.confirm()
+            return true
+        }
 
         override fun onProgressChanged(view: WebView, newProgress: Int) {
             // Throttle: this fires constantly during embed load and
@@ -805,7 +811,7 @@ class MainActivity : Activity() {
             "Remote toolbar (MENU / BACK)",
             "Pointer mode (long-press MENU)",
             "Ad blocking: ${if (adBlockEnabled) "ON" else "OFF"} ($blocked blocked this session)",
-            "Popup blocker (strict): ${if (popupBlockEnabled) "ON" else "OFF"}",
+            "Popup blocker (strict): ${if (popupBlockEnabled) "ON" else "OFF"} ($blockedPopups blocked this session)",
             "Reload player",
             "Update filter lists now",
             "Clear cookies & site data",
@@ -909,6 +915,17 @@ class MainActivity : Activity() {
     }
 
     // ------------------------------------------------------------------
+
+    /** Count blocked popups; toast at most every 10s so a trap
+     *  overlay cannot spam the screen while Ionut taps play. */
+    private fun noteBlockedPopup() {
+        blockedPopups++
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastPopupToastMs > 10_000) {
+            lastPopupToastMs = now
+            Toast.makeText(this, "Popup blocked", Toast.LENGTH_SHORT).show()
+        }
+    }
 
     private fun openExternal(url: String) {
         try {
