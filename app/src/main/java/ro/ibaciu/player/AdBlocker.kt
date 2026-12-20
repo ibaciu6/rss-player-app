@@ -256,3 +256,149 @@ object PointerPolicy {
         return if (atEdge) (dirY * 14f * density).toInt() else 0
     }
 }
+
+/**
+ * Fire TV remote media keys -> playback commands.
+ *
+ * The embed iframe is cross-origin, so the page JS cannot reach its
+ * <video> and D-pad focus cannot reach its buttons. Media keys are
+ * the exception: dispatched natively into the WebView, Chromium
+ * routes them to the playing media session / focused frame, so
+ * play/pause and seek work inside the embed without the pointer.
+ * MainActivity layers this: JS first (same-origin <video> if any),
+ * native key dispatch only when JS found no video, so a press can
+ * never toggle twice.
+ *
+ * Keycodes are android.view.KeyEvent values, duplicated as ints so
+ * this policy stays plain-JVM testable.
+ */
+object MediaKeyPolicy {
+    const val KEY_MEDIA_PLAY_PAUSE = 85
+    const val KEY_MEDIA_STOP = 86
+    const val KEY_MEDIA_NEXT = 87
+    const val KEY_MEDIA_PREVIOUS = 88
+    const val KEY_MEDIA_REWIND = 89
+    const val KEY_MEDIA_FAST_FORWARD = 90
+    const val KEY_MEDIA_PLAY = 126
+    const val KEY_MEDIA_PAUSE = 127
+
+    enum class Action { TOGGLE, PLAY, PAUSE, SEEK }
+
+    data class Command(val action: Action, val seekSeconds: Int = 0) {
+        val label: String
+            get() = when (action) {
+                Action.TOGGLE -> "⏯ Play/Pause"
+                Action.PLAY -> "▶ Play"
+                Action.PAUSE -> "⏸ Pause"
+                Action.SEEK ->
+                    if (seekSeconds >= 0) "⏩ +${seekSeconds}s"
+                    else "⏪ ${seekSeconds}s"
+            }
+    }
+
+    fun isMediaKey(keyCode: Int): Boolean = keyCode in setOf(
+        KEY_MEDIA_PLAY_PAUSE, KEY_MEDIA_STOP, KEY_MEDIA_NEXT,
+        KEY_MEDIA_PREVIOUS, KEY_MEDIA_REWIND, KEY_MEDIA_FAST_FORWARD,
+        KEY_MEDIA_PLAY, KEY_MEDIA_PAUSE,
+    )
+
+    /**
+     * Command for one ACTION_DOWN, or null to consume without acting
+     * (key repeats we throttle). FF/RW: tap = 10s; holding escalates
+     * every 5 repeats (20s, 30s, ... capped 60s per step) so a long
+     * hold crosses a film quickly without one tap overshooting.
+     * NEXT/PREVIOUS jump a minute. Play/pause ignore repeats.
+     */
+    fun commandFor(keyCode: Int, repeatCount: Int): Command? =
+        when (keyCode) {
+            KEY_MEDIA_PLAY_PAUSE ->
+                if (repeatCount == 0) Command(Action.TOGGLE) else null
+            KEY_MEDIA_PLAY ->
+                if (repeatCount == 0) Command(Action.PLAY) else null
+            KEY_MEDIA_PAUSE, KEY_MEDIA_STOP ->
+                if (repeatCount == 0) Command(Action.PAUSE) else null
+            KEY_MEDIA_FAST_FORWARD, KEY_MEDIA_REWIND -> {
+                val dir = if (keyCode == KEY_MEDIA_FAST_FORWARD) 1 else -1
+                when {
+                    repeatCount == 0 -> Command(Action.SEEK, dir * 10)
+                    repeatCount % 5 == 0 -> Command(
+                        Action.SEEK,
+                        dir * minOf(10 + repeatCount / 5 * 10, 60),
+                    )
+                    else -> null
+                }
+            }
+            KEY_MEDIA_NEXT ->
+                if (repeatCount == 0) Command(Action.SEEK, 60) else null
+            KEY_MEDIA_PREVIOUS ->
+                if (repeatCount == 0) Command(Action.SEEK, -60) else null
+            else -> null
+        }
+
+    /**
+     * Native key dispatches that realise [command] in the embed:
+     * (keyCode, times). Seek is sent as repeated FF/RW presses
+     * (Chromium's media-session seek step is 10s), so an escalated
+     * +30s hold step really moves 30s; NEXT/PREVIOUS become 6x
+     * FF/RW rather than track-skip, which embeds may map elsewhere.
+     */
+    fun nativeDispatch(command: Command): Pair<Int, Int> = when (command.action) {
+        Action.TOGGLE -> KEY_MEDIA_PLAY_PAUSE to 1
+        Action.PLAY -> KEY_MEDIA_PLAY to 1
+        Action.PAUSE -> KEY_MEDIA_PAUSE to 1
+        Action.SEEK ->
+            (if (command.seekSeconds >= 0) KEY_MEDIA_FAST_FORWARD
+             else KEY_MEDIA_REWIND) to
+                maxOf(1, kotlin.math.abs(command.seekSeconds) / 10)
+    }
+
+    /**
+     * JS layer: act on any same-origin <video> (top page or a
+     * same-origin iframe) and return 'video'; otherwise dispatch
+     * the keyboard equivalents embed players commonly listen for
+     * (space / arrows / media keys) on the focused element and
+     * return 'keys', signalling MainActivity to also dispatch the
+     * native media key into the WebView for the cross-origin case.
+     */
+    fun scriptFor(command: Command): String {
+        val key = when (command.action) {
+            Action.TOGGLE -> " "
+            Action.PLAY -> "MediaPlay"
+            Action.PAUSE -> "MediaPause"
+            Action.SEEK -> if (command.seekSeconds >= 0) "ArrowRight" else "ArrowLeft"
+        }
+        return """
+            (function(){
+              var action='${command.action.name}', secs=${command.seekSeconds};
+              var vids=[].slice.call(document.querySelectorAll('video'));
+              var f=document.getElementById('player')||document.querySelector('iframe');
+              try{
+                if(f&&f.contentDocument)
+                  vids=vids.concat([].slice.call(f.contentDocument.querySelectorAll('video')));
+              }catch(e){}
+              if(vids.length){
+                vids.forEach(function(v){
+                  if(action==='TOGGLE'){v.paused?v.play():v.pause();}
+                  else if(action==='PLAY'){v.play();}
+                  else if(action==='PAUSE'){v.pause();}
+                  else if(action==='SEEK'){
+                    var t=v.currentTime+secs;
+                    if(isFinite(v.duration))t=Math.min(t,Math.max(0,v.duration-1));
+                    v.currentTime=Math.max(0,t);
+                  }
+                });
+                return 'video';
+              }
+              var key='$key';
+              [document.activeElement,document.body,document].forEach(function(el){
+                if(!el||!el.dispatchEvent)return;
+                ['keydown','keyup'].forEach(function(type){
+                  el.dispatchEvent(new KeyboardEvent(type,
+                    {key:key,code:key===' '?'Space':key,bubbles:true,cancelable:true}));
+                });
+              });
+              return 'keys';
+            })();
+        """.trimIndent()
+    }
+}

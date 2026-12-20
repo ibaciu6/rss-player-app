@@ -122,6 +122,56 @@ fun main() {
     check("no edge scroll wrong direction",
         PointerPolicy.edgeScrollPx(PointerPolicy.Pos(500f, 1075f), -1, 1080, 1f) == 0, true)
 
+    // Media keys (Fire TV remote)
+    check("play/pause toggles",
+        MediaKeyPolicy.commandFor(MediaKeyPolicy.KEY_MEDIA_PLAY_PAUSE, 0)?.action ==
+            MediaKeyPolicy.Action.TOGGLE, true)
+    check("play/pause repeat ignored",
+        MediaKeyPolicy.commandFor(MediaKeyPolicy.KEY_MEDIA_PLAY_PAUSE, 3) == null, true)
+    check("ff tap +10s",
+        MediaKeyPolicy.commandFor(MediaKeyPolicy.KEY_MEDIA_FAST_FORWARD, 0)?.seekSeconds == 10, true)
+    check("rw tap -10s",
+        MediaKeyPolicy.commandFor(MediaKeyPolicy.KEY_MEDIA_REWIND, 0)?.seekSeconds == -10, true)
+    check("ff hold repeats throttled",
+        MediaKeyPolicy.commandFor(MediaKeyPolicy.KEY_MEDIA_FAST_FORWARD, 2) == null, true)
+    check("ff hold escalates",
+        MediaKeyPolicy.commandFor(MediaKeyPolicy.KEY_MEDIA_FAST_FORWARD, 5)?.seekSeconds == 20, true)
+    check("rw hold escalates capped",
+        MediaKeyPolicy.commandFor(MediaKeyPolicy.KEY_MEDIA_REWIND, 50)?.seekSeconds == -60, true)
+    check("next jumps +60s",
+        MediaKeyPolicy.commandFor(MediaKeyPolicy.KEY_MEDIA_NEXT, 0)?.seekSeconds == 60, true)
+    check("previous jumps -60s",
+        MediaKeyPolicy.commandFor(MediaKeyPolicy.KEY_MEDIA_PREVIOUS, 0)?.seekSeconds == -60, true)
+    check("stop pauses",
+        MediaKeyPolicy.commandFor(MediaKeyPolicy.KEY_MEDIA_STOP, 0)?.action ==
+            MediaKeyPolicy.Action.PAUSE, true)
+    check("dpad is not a media key", MediaKeyPolicy.isMediaKey(19), false)
+    check("ff is a media key",
+        MediaKeyPolicy.isMediaKey(MediaKeyPolicy.KEY_MEDIA_FAST_FORWARD), true)
+    check("seek +30 dispatches 3x FF",
+        MediaKeyPolicy.nativeDispatch(
+            MediaKeyPolicy.Command(MediaKeyPolicy.Action.SEEK, 30)) ==
+            (MediaKeyPolicy.KEY_MEDIA_FAST_FORWARD to 3), true)
+    check("seek -60 dispatches 6x RW",
+        MediaKeyPolicy.nativeDispatch(
+            MediaKeyPolicy.Command(MediaKeyPolicy.Action.SEEK, -60)) ==
+            (MediaKeyPolicy.KEY_MEDIA_REWIND to 6), true)
+    check("toggle dispatches play/pause once",
+        MediaKeyPolicy.nativeDispatch(
+            MediaKeyPolicy.Command(MediaKeyPolicy.Action.TOGGLE)) ==
+            (MediaKeyPolicy.KEY_MEDIA_PLAY_PAUSE to 1), true)
+    check("seek label", MediaKeyPolicy.Command(
+        MediaKeyPolicy.Action.SEEK, 10).label == "⏩ +10s", true)
+    val seekScript = MediaKeyPolicy.scriptFor(
+        MediaKeyPolicy.Command(MediaKeyPolicy.Action.SEEK, -10))
+    check("script seeks same-origin video", seekScript.contains("currentTime"), true)
+    check("script arrow-left fallback", seekScript.contains("ArrowLeft"), true)
+    check("script reports video vs keys",
+        seekScript.contains("return 'video'") && seekScript.contains("return 'keys'"), true)
+    val toggleScript = MediaKeyPolicy.scriptFor(
+        MediaKeyPolicy.Command(MediaKeyPolicy.Action.TOGGLE))
+    check("script toggles paused state", toggleScript.contains("v.paused"), true)
+
     if (failures > 0) {
         println("$failures FAILURES")
         kotlin.system.exitProcess(1)
