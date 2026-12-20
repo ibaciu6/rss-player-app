@@ -94,3 +94,31 @@ control; launching Player directly always works.
 The delivered APK is debug-signed. That is fine for personal sideloading;
 keep the same keystore (`build/debug.keystore`) for updates, or Android
 will refuse to install over the old version.
+
+## Versioning & releases
+
+Semantic versioning. `VERSION` (repo root) is the single source of
+truth; `versionName` is its contents and
+`versionCode = major*10000 + minor*100 + patch` (derived in both
+`build.sh` and Gradle). Every release: bump `VERSION`, add a
+`CHANGELOG.md` entry, build, tag `vX.Y.Z`, and publish the APK as a
+GitHub Release asset named `rss-player-vX.Y.Z.apk`.
+
+Signing: always the same debug keystore (`build/debug.keystore`,
+never committed). Same certificate keeps install-over updates and
+the App Links `assetlinks.json` fingerprint valid. If the keystore
+is ever lost/replaced, update `assetlinks.json` on ibaciu6.github.io
+and expect users to uninstall/reinstall.
+
+Release steps:
+
+```bash
+# 1. bump VERSION + CHANGELOG.md, commit, push/merge
+bash tools/run_tests.sh
+bash build.sh   # -> build/rss-player-vX.Y.Z.apk
+# 2. tag + publish (needs gh auth; Muse's GitHub connector cannot
+#    create releases or upload binary assets)
+git tag vX.Y.Z && git push origin vX.Y.Z
+gh release create vX.Y.Z build/rss-player-vX.Y.Z.apk \
+  --title "Player vX.Y.Z" --notes-file <(sed -n "/^## \[X.Y.Z\]/,/^## \[/p" CHANGELOG.md | head -n -1)
+```

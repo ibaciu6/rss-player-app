@@ -3,6 +3,10 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+// Semantic version, single source of truth: ../VERSION (see CHANGELOG.md).
+val versionNameText = file("../VERSION").readText().trim()
+val (vMajor, vMinor, vPatch) = versionNameText.split(".").map { it.toInt() }
+
 android {
     namespace = "ro.ibaciu.player"
     compileSdk = 34
@@ -11,8 +15,8 @@ android {
         applicationId = "ro.ibaciu.player"
         minSdk = 26
         targetSdk = 34
-        versionCode = 2
-        versionName = "1.1"
+        versionCode = vMajor * 10000 + vMinor * 100 + vPatch
+        versionName = versionNameText
     }
 
     buildTypes {
