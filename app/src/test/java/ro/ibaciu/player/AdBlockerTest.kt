@@ -43,6 +43,42 @@ fun main() {
     check("filter parse domain", "ads.example.org" in parsed, true)
     check("filter parse exception ignored", "allowed.example.com" in parsed, false)
 
+    // Navigation policy: regression for IMDb blank page (allowlist
+    // must not mean "load main frame in WebView").
+    fun nav(name: String, url: String, main: Boolean, gesture: Boolean,
+            expected: NavPolicy.Decision, popups: Boolean = true) {
+        val actual = NavPolicy.decide(url, main, gesture, popups)
+        if (actual != expected) {
+            failures++; println("FAIL: $name expected=$expected actual=$actual")
+        } else println("ok: $name")
+    }
+    nav("imdb tap opens browser", "https://www.imdb.com/title/tt0137523/", true, true,
+        NavPolicy.Decision.OPEN_EXTERNAL)
+    nav("tmdb tap opens browser", "https://www.themoviedb.org/movie/550", true, true,
+        NavPolicy.Decision.OPEN_EXTERNAL)
+    nav("trailer tap opens browser", "https://www.youtube.com/results?search_query=x", true, true,
+        NavPolicy.Decision.OPEN_EXTERNAL)
+    nav("imdb script redirect blocked", "https://www.imdb.com/title/tt0137523/", true, false,
+        NavPolicy.Decision.BLOCK)
+    nav("ad redirect blocked", "https://popads.net/landing", true, false,
+        NavPolicy.Decision.BLOCK)
+    nav("embed iframe loads", "https://vidfast.vc/movie/550", false, false,
+        NavPolicy.Decision.LOAD_IN_APP)
+    nav("embed subframe redirect loads", "https://cdn.example.net/v.m3u8", false, false,
+        NavPolicy.Decision.LOAD_IN_APP)
+    nav("open-in-new-window embed tap loads in app", "https://vidfast.vc/movie/550", true, true,
+        NavPolicy.Decision.LOAD_IN_APP)
+    nav("embed top redirect blocked", "https://vidfast.vc/movie/550", true, false,
+        NavPolicy.Decision.BLOCK)
+    nav("player loads", "https://ibaciu6.github.io/rss-generator/player/?tmdb=550", true, false,
+        NavPolicy.Decision.LOAD_IN_APP)
+    nav("popup blocker off allows external", "https://www.imdb.com/title/tt1/", true, false,
+        NavPolicy.Decision.OPEN_EXTERNAL, popups = false)
+    nav("intent tap external", "intent://scan#Intent;scheme=zxing;end", true, true,
+        NavPolicy.Decision.OPEN_EXTERNAL)
+    nav("javascript blocked", "javascript:alert(1)", true, true,
+        NavPolicy.Decision.BLOCK)
+
     if (failures > 0) {
         println("$failures FAILURES")
         kotlin.system.exitProcess(1)

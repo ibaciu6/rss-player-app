@@ -167,17 +167,17 @@ class MainActivity : Activity() {
             view: WebView, request: WebResourceRequest,
         ): Boolean {
             val url = request.url.toString()
-            val host = AdBlocker.hostOf(url) ?: return true
-            if (isPlayerUrl(url) || host in AdBlocker.DEFAULT_ALLOWLIST ||
-                AdBlocker.DEFAULT_ALLOWLIST.any { host.endsWith(".$it") }
-            ) {
-                return false // load inside the app
+            // NOTE: the adblock allowlist must not double as the
+            // navigation allowlist — IMDb/TMDb are allowlisted for
+            // subresources but render blank inside a WebView, so
+            // main-frame taps on them go to the browser (NavPolicy).
+            return when (NavPolicy.decide(
+                url, request.isForMainFrame, request.hasGesture(), popupBlockEnabled,
+            )) {
+                NavPolicy.Decision.LOAD_IN_APP -> false
+                NavPolicy.Decision.OPEN_EXTERNAL -> { openExternal(url); true }
+                NavPolicy.Decision.BLOCK -> true
             }
-            // External main-frame navigation: a real tap on an
-            // external link (IMDb/TMDb/trailer/…) goes to the
-            // browser; script-driven redirects die here.
-            if (request.hasGesture() || !popupBlockEnabled) openExternal(url)
-            return true
         }
 
         override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
@@ -189,10 +189,30 @@ class MainActivity : Activity() {
             // Belt and braces on the player page itself: neutralise
             // window.open so embed scripts in the top frame cannot
             // spawn anything even if a future WebView relaxes defaults.
-            if (popupBlockEnabled && isPlayerUrl(url)) {
-                view.evaluateJavascript(
-                    "window.open=function(){return null;};", null,
-                )
+            if (isPlayerUrl(url)) {
+                // In-app page adjustments:
+                // - Hide Setup: it links Greasemonkey/uBO Lite/a
+                //   userscript for desktop browsers; the app has
+                //   ad/popup blocking built in and no userscripts.
+                // - Strip target=_blank (capture-phase, so dynamically
+                //   added links count too): with multiple windows off
+                //   a _blank tap can land on a blank page; same-frame
+                //   navigation lets NavPolicy route IMDb/TMDb/trailer
+                //   to the browser and embeds top-level in-app.
+                // - Neutralise window.open (strict popup blocker).
+                val script = """
+                    (function(){
+                      var s=document.createElement('style');
+                      s.textContent='.setup-box{display:none!important}';
+                      document.head.appendChild(s);
+                      document.addEventListener('click',function(e){
+                        var a=e.target.closest&&e.target.closest('a[target="_blank"]');
+                        if(a)a.removeAttribute('target');
+                      },true);
+                      ${if (popupBlockEnabled) "window.open=function(){return null;};" else ""}
+                    })();
+                """.trimIndent()
+                view.evaluateJavascript(script, null)
             }
         }
     }
@@ -340,9 +360,14 @@ class MainActivity : Activity() {
 
     private fun openExternal(url: String) {
         try {
-            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+            val intent = if (url.startsWith("intent:")) {
+                Intent.parseUri(url, Intent.URI_INTENT_SCHEME)
+            } else {
+                Intent(Intent.ACTION_VIEW, Uri.parse(url))
+            }
+            startActivity(intent)
         } catch (e: Exception) {
-            Toast.makeText(this, "No browser found", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "No app found for this link", Toast.LENGTH_SHORT).show()
         }
     }
 

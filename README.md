@@ -26,6 +26,11 @@ the whole stack:
   never blocked, so playback traffic to a chosen server always passes.
 - Fullscreen video, keep-screen-on, back navigation, state restore,
   Options menu (adblock/popup toggles, blocked counter, clear data).
+- In-app page tweaks: the player's desktop Setup button (userscript /
+  uBO Lite links) is hidden — blocking is built in here — and
+  `target=_blank` links (IMDb/TMDb/trailer) open in the browser
+  instead of a blank WebView page; "Open in new window" for an embed
+  loads it top-level in-app (BACK returns).
 
 ## Honest limits vs uBlock Origin
 
