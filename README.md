@@ -6,6 +6,7 @@
   <a href="https://github.com/ibaciu6/rss-player-app/releases/latest"><img src="https://img.shields.io/github/v/release/ibaciu6/rss-player-app?style=flat-square" alt="Latest release"></a>
   <a href="https://github.com/ibaciu6/rss-player-app/actions"><img src="https://img.shields.io/github/actions/workflow/status/ibaciu6/rss-player-app/release.yml?style=flat-square" alt="Release workflow"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/ibaciu6/rss-player-app?style=flat-square" alt="Licence"></a>
+  <a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/ibaciu6/rss-player-app"><img src="https://img.shields.io/badge/Add_to_Obtainium-6750A3?style=flat-square" alt="Add to Obtainium"></a>
 </div>
 
 ---
@@ -69,7 +70,34 @@ servers — are blocked. Firefox + uBO remains stronger on the phone;
 this app is the option that also works on Fire TV and opens from the
 player URL.
 
-## Install (sideload)
+## Install
+
+Distribution is **GitHub Releases + Obtainium only** — no Google Play,
+F-Droid or other store listing.
+
+### Obtainium (recommended, auto-updates)
+
+[Obtainium](https://obtainium.imranr.dev/) installs and updates apps
+straight from their GitHub releases, so new versions arrive as update
+notifications instead of manual downloads.
+
+1. Install Obtainium.
+2. Tap **Add to Obtainium** above, or in Obtainium choose **Add App**
+   and paste the repository URL:
+   `https://github.com/ibaciu6/rss-player-app`
+3. Add the app and install it; allow "install unknown apps" for
+   Obtainium when Android asks.
+
+Alternatively import the ready-made app config
+([`obtainium.json`](obtainium.json)) via Obtainium →
+**Import/Export → Import from file**.
+
+Each release is tagged `vX.Y.Z` (semantic versioning) with exactly one
+APK asset, `rss-player-vX.Y.Z.apk`, so Obtainium's default GitHub
+source detects the version from the tag and picks the APK with no
+extra settings. Prereleases are not used.
+
+### Manual sideload
 
 Download the APK from the
 [latest release](https://github.com/ibaciu6/rss-player-app/releases/latest).
@@ -93,7 +121,8 @@ Download the APK from the
    Options; BACK exits fullscreen / goes back.
 
 Updates install over the previous version — every release is signed with
-the same certificate (see [Signing](#signing)).
+the same certificate (see [Signing](#signing)). With Obtainium this is
+automatic; manually, just install the newer APK over the old one.
 
 ## Opening automatically from the player URL (App Links)
 
@@ -147,7 +176,10 @@ truth; `versionName` is its contents and
 `versionCode = major*10000 + minor*100 + patch` (derived in both
 `build.sh` and Gradle). Every release is tagged `vX.Y.Z` and published
 on GitHub Releases with the APK attached as `rss-player-vX.Y.Z.apk`;
-changes are recorded in [`CHANGELOG.md`](CHANGELOG.md).
+changes are recorded in [`CHANGELOG.md`](CHANGELOG.md). Keep that
+tag/asset shape — it is what Obtainium's version detection relies on
+(one APK asset per release, version in both tag and file name, no
+prereleases).
 
 Releases are automated by `.github/workflows/release.yml`:
 
