@@ -96,10 +96,10 @@ class MainActivity : Activity() {
             setBackgroundColor(CAT_BASE)
             isFocusable = true
             isFocusableInTouchMode = true
-            // Hardware-accelerated window (manifest) + no extra layer:
-            // a hardware layer on the WebView itself forces an offscreen
-            // buffer the video has to composite through on TV GPUs.
-            setLayerType(View.LAYER_TYPE_NONE, null)
+            // No explicit layer type: v1.0.2's LAYER_TYPE_NONE +
+            // hardware-accelerated window gave black video (controls
+            // and audio fine) on Fire OS — the video surface failed
+            // to composite. Platform default is the safe path.
             isVerticalScrollBarEnabled = false
             isHorizontalScrollBarEnabled = false
             overScrollMode = View.OVER_SCROLL_NEVER
@@ -130,29 +130,26 @@ class MainActivity : Activity() {
             domStorageEnabled = true
             mediaPlaybackRequiresUserGesture = false
             cacheMode = WebSettings.LOAD_DEFAULT
-            // Pre-raster offscreen content: smoother D-pad scrolling,
-            // no first-paint stall when focus moves.
-            offscreenPreRaster = true
+            // offscreenPreRaster left at platform default (false):
+            // enabling it in v1.0.2 coincided with black video on
+            // Fire TV; not worth the compositing risk.
             textZoom = 100
             // Strict popup blocker (the point of this app):
             setSupportMultipleWindows(false)
             javaScriptCanOpenWindowsAutomatically = false
             // Player + embeds need cookies/storage of their own.
             mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
-            if (isTv) {
-                // TV: no phone viewport scaling / zoom machinery.
-                // Overview+wide-viewport renders a ~980px layout
-                // scaled to 1080p — extra raster work per frame.
-                loadWithOverviewMode = false
-                useWideViewPort = false
-                builtInZoomControls = false
-                userAgentString = PerfPolicy.tvUserAgent(userAgentString)
-            } else {
-                loadWithOverviewMode = true
-                useWideViewPort = true
-                builtInZoomControls = true
-                userAgentString = userAgentString.replace("; wv", "")
-            }
+            // Same rendering settings on TV and phone (v1.0.4):
+            // v1.0.2's TV branch (viewport/overview off + desktop-ish
+            // UA) coincided with black iframe video on Fire TV —
+            // a desktop UA can also make embed servers pick a
+            // codec/profile the Stick cannot decode (audio + controls
+            // fine, picture black). Stock UA minus the wv marker,
+            // the configuration that played correctly in v1.0.1.
+            loadWithOverviewMode = true
+            useWideViewPort = true
+            builtInZoomControls = !isTv
+            userAgentString = userAgentString.replace("; wv", "")
             displayZoomControls = false
         }
         CookieManager.getInstance().setAcceptCookie(true)

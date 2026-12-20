@@ -4,6 +4,20 @@ All notable changes to the Player app. Semantic versioning;
 `VERSION` is the source of truth, releases are tagged `vX.Y.Z`
 with the APK attached as `rss-player-vX.Y.Z.apk`.
 
+## [1.0.4] - 2026-12-20
+
+### Fixed
+- Fire TV black/no image in the embed iframe (audio and player
+  controls fine) after v1.0.2: reverted the TV rendering changes
+  to the v1.0.1 configuration that played correctly — no explicit
+  WebView layer type, offscreen pre-raster back to platform
+  default, viewport/overview restored, and the stock user agent
+  (desktop-ish TV UA removed; it can make embed servers serve a
+  codec/profile the Stick cannot decode). Kept from v1.0.2/1.0.3:
+  media-segment adblock fast-path, deferred filter refresh,
+  MENU/BACK focus-escape toolbar, virtual pointer, strong
+  toolbar focus highlight.
+
 ## [1.0.3] - 2026-12-20
 
 ### Added
