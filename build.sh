@@ -15,6 +15,13 @@ KOTLIN_STDLIB="$PWD/toolchain/kotlinc/lib/kotlin-stdlib.jar"
 OUT="$PWD/build"
 mkdir -p "$OUT"
 
+# Semantic version, single source of truth (see CHANGELOG.md).
+# versionCode = major*10000 + minor*100 + patch, always increasing.
+VERSION_NAME="$(tr -d '[:space:]' < VERSION)"
+IFS=. read -r V_MAJOR V_MINOR V_PATCH <<< "$VERSION_NAME"
+VERSION_CODE=$((V_MAJOR * 10000 + V_MINOR * 100 + V_PATCH))
+echo "== version $VERSION_NAME (code $VERSION_CODE) =="
+
 echo "== resources =="
 "$BT/aapt2" compile --dir app/src/main/res -o "$OUT/res.zip"
 # aapt2 needs a package attribute; AGP supplies it from namespace, so
@@ -26,7 +33,7 @@ sed 's|<manifest |<manifest package="ro.ibaciu.player" |' \
   --manifest "$OUT/AndroidManifest.xml" \
   -A app/src/main/assets \
   --min-sdk-version 26 --target-sdk-version 34 \
-  --version-code 2 --version-name 1.1 \
+  --version-code "$VERSION_CODE" --version-name "$VERSION_NAME" \
   "$OUT/res.zip"
 
 echo "== kotlin =="
@@ -54,5 +61,6 @@ fi
   --ks-pass pass:android --key-pass pass:android \
   --out "$OUT/player-app-debug.apk" "$OUT/app-aligned.apk"
 "$BT/apksigner" verify --print-certs "$OUT/player-app-debug.apk" | head -3
-ls -lh "$OUT/player-app-debug.apk"
-echo "APK: $OUT/player-app-debug.apk"
+cp "$OUT/player-app-debug.apk" "$OUT/rss-player-v$VERSION_NAME.apk"
+ls -lh "$OUT/rss-player-v$VERSION_NAME.apk"
+echo "APK: $OUT/rss-player-v$VERSION_NAME.apk"
