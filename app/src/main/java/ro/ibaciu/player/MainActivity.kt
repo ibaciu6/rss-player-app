@@ -39,6 +39,7 @@ import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
+import android.widget.TextView
 import android.widget.Toast
 import java.io.ByteArrayInputStream
 import java.io.File
@@ -71,6 +72,8 @@ class MainActivity : Activity() {
     @Volatile private var blocker: AdBlocker? = null
     private var customView: View? = null
     private lateinit var cursorView: CursorView
+    private lateinit var mediaOverlay: TextView
+    private lateinit var rootView: FrameLayout
     private var pointerMode = false
     private var cursorPos = PointerPolicy.Pos(0f, 0f)
     private val heldDirs = mutableSetOf<Int>()
@@ -92,6 +95,7 @@ class MainActivity : Activity() {
 
         isTv = isTelevision()
         val root = FrameLayout(this).apply { setBackgroundColor(CAT_BASE) }
+        rootView = root
         webView = WebView(this).apply {
             setBackgroundColor(CAT_BASE)
             isFocusable = true
@@ -123,6 +127,28 @@ class MainActivity : Activity() {
             },
         )
         root.addView(cursorView, FrameLayout.LayoutParams(-1, -1))
+        // Transient media-key feedback (⏩ +10s etc.): embed controls
+        // may not surface on a key press, so confirm natively.
+        mediaOverlay = TextView(this).apply {
+            visibility = View.GONE
+            textSize = 20f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            setTextColor(Color.rgb(0xcd, 0xd6, 0xf4))
+            setPadding(dp(22), dp(12), dp(22), dp(12))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(14).toFloat()
+                setColor(Color.argb(230, 0x18, 0x18, 0x25))
+                setStroke(dp(2), Color.rgb(0xcb, 0xa6, 0xf7))
+            }
+        }
+        root.addView(
+            mediaOverlay,
+            FrameLayout.LayoutParams(-2, -2).apply {
+                gravity = android.view.Gravity.BOTTOM or
+                    android.view.Gravity.CENTER_HORIZONTAL
+                bottomMargin = dp(36)
+            },
+        )
         setContentView(root)
 
         with(webView.settings) {
@@ -212,6 +238,17 @@ class MainActivity : Activity() {
      * exactly the trap Ionut hit on the Fire TV Stick.
      */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        // Remote media keys work in every mode (video, toolbar,
+        // pointer, fullscreen): play/pause toggle, FF/RW seek 10s
+        // (hold to escalate). Consumed here so the iframe, toolbar
+        // focus and pointer never also react to the same press.
+        if (MediaKeyPolicy.isMediaKey(event.keyCode)) {
+            if (event.action == KeyEvent.ACTION_DOWN) {
+                MediaKeyPolicy.commandFor(event.keyCode, event.repeatCount)
+                    ?.let { handleMediaCommand(it) }
+            }
+            return true
+        }
         // Virtual pointer mode owns the D-pad entirely: directions
         // move the cursor, OK taps at the cursor, BACK/MENU leave.
         if (pointerMode) {
@@ -243,8 +280,6 @@ class MainActivity : Activity() {
                     }
                     return true
                 }
-                KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY,
-                KeyEvent.KEYCODE_MEDIA_PAUSE -> return super.dispatchKeyEvent(event)
             }
             return true
         }
@@ -286,6 +321,60 @@ class MainActivity : Activity() {
             return true
         }
         return super.dispatchKeyEvent(event)
+    }
+
+    /**
+     * Layered media-key dispatch, avoiding double actions:
+     * 1. JS acts on a same-origin <video> if one exists ('video').
+     * 2. Otherwise JS sends keyboard equivalents (space/arrows) and
+     *    we dispatch the native media key into the WebView, which
+     *    Chromium routes to the cross-origin embed's media session /
+     *    focused frame — the case that matters on Fire TV, where
+     *    page JS cannot touch the iframe's player at all.
+     * Seek steps are repeated FF/RW dispatches (see MediaKeyPolicy).
+     */
+    private fun handleMediaCommand(command: MediaKeyPolicy.Command) {
+        showMediaOverlay(command.label)
+        webView.evaluateJavascript(MediaKeyPolicy.scriptFor(command)) { result ->
+            if (result != "\"video\"") {
+                val (keyCode, times) = MediaKeyPolicy.nativeDispatch(command)
+                repeat(times) {
+                    val now = SystemClock.uptimeMillis()
+                    webView.dispatchKeyEvent(
+                        KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0),
+                    )
+                    webView.dispatchKeyEvent(
+                        KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0),
+                    )
+                }
+            }
+        }
+    }
+
+    private val hideMediaOverlay = Runnable { mediaOverlay.visibility = View.GONE }
+
+    private fun showMediaOverlay(label: String) {
+        // Fullscreen custom view sits on the decor view above the
+        // root layout; reparent the overlay there so feedback stays
+        // visible, and back to the root when fullscreen ends.
+        val decor = window.decorView as FrameLayout
+        val wanted: FrameLayout = if (customView != null) decor else rootView
+        if (mediaOverlay.parent !== wanted) {
+            (mediaOverlay.parent as? ViewGroup)?.removeView(mediaOverlay)
+            wanted.addView(
+                mediaOverlay,
+                FrameLayout.LayoutParams(-2, -2).apply {
+                    gravity = android.view.Gravity.BOTTOM or
+                        android.view.Gravity.CENTER_HORIZONTAL
+                    bottomMargin = dp(36)
+                },
+            )
+        }
+        mediaOverlay.text = label
+        mediaOverlay.visibility = View.VISIBLE
+        mediaOverlay.bringToFront()
+        mainHandler.removeCallbacks(hideMediaOverlay)
+        mainHandler.postDelayed(hideMediaOverlay, 900)
     }
 
     // ------------------------------------------------------------------

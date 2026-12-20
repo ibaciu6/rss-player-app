@@ -136,6 +136,15 @@ the video — D-pad moves it (hold to accelerate, push against the
 top/bottom edge to scroll), **OK taps** at the cursor, **BACK**
 exits back to the toolbar.
 
+**Media keys** work in every mode (video, toolbar, pointer,
+fullscreen): **Play/Pause** toggles playback, **FF/RW** seek ±10s
+per tap and escalate while held (20s, 30s, … up to 60s per step),
+**Next/Previous** jump ±60s. The key is dispatched natively into
+the WebView, so it reaches the cross-origin embed's player even
+though D-pad focus cannot; an overlay confirms each press.
+Subtitles, quality/bitrate and in-embed server menus still need
+pointer mode.
+
 Playback still rough on a Stick? Prefer a wired connection if you
 can, close other apps, and pick a lower quality in the embed's own
 settings — the app cannot set quality inside a cross-origin player.

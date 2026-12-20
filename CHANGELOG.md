@@ -4,6 +4,20 @@ All notable changes to the Player app. Semantic versioning;
 `VERSION` is the source of truth, releases are tagged `vX.Y.Z`
 with the APK attached as `rss-player-vX.Y.Z.apk`.
 
+## [1.0.5] - 2026-12-20
+
+### Added
+- Fire TV remote media keys mapped natively, in every mode (video,
+  toolbar, pointer, fullscreen): **Play/Pause** toggles playback,
+  **FF/RW** seek ±10s per tap and escalate while held (20s, 30s, …
+  capped 60s per step), Next/Previous jump ±60s. Layered dispatch
+  avoids double actions: JS acts on a same-origin `<video>` if one
+  exists, otherwise the native media key is dispatched into the
+  WebView, which Chromium routes to the cross-origin embed's media
+  session — so play/pause/seek work inside the iframe without the
+  pointer. A small overlay confirms each press (⏩ +10s). Subtitles,
+  quality and in-embed server menus still need pointer mode.
+
 ## [1.0.4] - 2026-12-20
 
 ### Fixed
