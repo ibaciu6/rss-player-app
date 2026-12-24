@@ -205,6 +205,28 @@ fun main() {
         MediaKeyPolicy.Command(MediaKeyPolicy.Action.TOGGLE))
     check("script toggles paused state", toggleScript.contains("v.paused"), true)
 
+    // Orientation: landscape on fullscreen, restore on exit, Rotate
+    check("fullscreen forces sensor-landscape",
+        OrientationPolicy.fullscreen(false, OrientationPolicy.UNSPECIFIED) ==
+            OrientationPolicy.SENSOR_LANDSCAPE, true)
+    check("fullscreen landscape on TV untouched",
+        OrientationPolicy.fullscreen(true, OrientationPolicy.UNSPECIFIED) ==
+            OrientationPolicy.UNSPECIFIED, true)
+    check("exit restores pre-fullscreen orientation",
+        OrientationPolicy.restore(false, OrientationPolicy.SENSOR_LANDSCAPE) ==
+            OrientationPolicy.SENSOR_LANDSCAPE, true)
+    check("exit with nothing saved restores unspecified",
+        OrientationPolicy.restore(false, null) ==
+            OrientationPolicy.UNSPECIFIED, true)
+    check("rotate portrait -> landscape",
+        OrientationPolicy.manualToggle(false, isLandscapeNow = false) ==
+            OrientationPolicy.SENSOR_LANDSCAPE, true)
+    check("rotate landscape -> system preference",
+        OrientationPolicy.manualToggle(false, isLandscapeNow = true) ==
+            OrientationPolicy.UNSPECIFIED, true)
+    check("rotate is a no-op on TV",
+        OrientationPolicy.manualToggle(true, isLandscapeNow = false) == null, true)
+
     if (failures > 0) {
         println("$failures FAILURES")
         kotlin.system.exitProcess(1)
