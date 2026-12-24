@@ -494,3 +494,42 @@ object MediaKeyPolicy {
         """.trimIndent()
     }
 }
+
+/**
+ * Screen orientation for HTML5 fullscreen + manual Rotate.
+ *
+ * Embed fullscreen (onShowCustomView) previously kept whatever
+ * orientation the phone was in, so with auto-rotate off / portrait
+ * lock the video stayed letterboxed in portrait. Fullscreen now
+ * forces sensor-landscape (both landscape directions, ignoring the
+ * portrait lock) and exit restores the orientation requested
+ * before fullscreen, so a manual Rotate choice survives.
+ * Fire TV is already landscape: never touch its orientation.
+ *
+ * Values are android.content.pm.ActivityInfo constants, duplicated
+ * as ints so this policy stays plain-JVM testable.
+ */
+object OrientationPolicy {
+    const val UNSPECIFIED = -1 // SCREEN_ORIENTATION_UNSPECIFIED
+    const val SENSOR_LANDSCAPE = 6 // SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+
+    /** Orientation to request when embed fullscreen starts. */
+    fun fullscreen(isTv: Boolean, currentRequested: Int): Int =
+        if (isTv) currentRequested else SENSOR_LANDSCAPE
+
+    /** Orientation to restore when fullscreen exits. */
+    fun restore(isTv: Boolean, beforeFullscreen: Int?): Int =
+        if (isTv) UNSPECIFIED else beforeFullscreen ?: UNSPECIFIED
+
+    /**
+     * Manual Rotate toggle (Options), for embeds whose CSS-only
+     * "fullscreen" never fires onShowCustomView: portrait ->
+     * sensor-landscape; landscape -> unspecified (back to the
+     * system auto-rotate / portrait-lock preference). Null on TV.
+     */
+    fun manualToggle(isTv: Boolean, isLandscapeNow: Boolean): Int? = when {
+        isTv -> null
+        isLandscapeNow -> UNSPECIFIED
+        else -> SENSOR_LANDSCAPE
+    }
+}

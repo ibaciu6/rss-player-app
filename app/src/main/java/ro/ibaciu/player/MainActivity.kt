@@ -6,6 +6,7 @@ import android.app.AlertDialog
 import android.app.UiModeManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.content.SharedPreferences
@@ -85,6 +86,7 @@ class MainActivity : Activity() {
     private var menuDownMs = 0L
     private var menuLongFired = false
     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
+    private var orientationBeforeFullscreen: Int? = null
 
     private val adBlockEnabled: Boolean get() = prefs.getBoolean(KEY_ADBLOCK, true)
     private val popupBlockEnabled: Boolean get() = prefs.getBoolean(KEY_POPUPS, true)
@@ -775,6 +777,12 @@ class MainActivity : Activity() {
             if (customView != null) { callback.onCustomViewHidden(); return }
             customView = view
             customViewCallback = callback
+            // Force landscape for video fullscreen even when the
+            // phone has auto-rotate off / portrait lock; exit
+            // restores whatever was requested before (incl. a
+            // manual Rotate). Fire TV untouched.
+            orientationBeforeFullscreen = requestedOrientation
+            requestedOrientation = OrientationPolicy.fullscreen(isTv, requestedOrientation)
             toolbar.visibility = View.GONE
             progress.visibility = View.GONE
             (window.decorView as FrameLayout).addView(
@@ -796,6 +804,12 @@ class MainActivity : Activity() {
         customView = null
         customViewCallback?.onCustomViewHidden()
         customViewCallback = null
+        if (!isTv) {
+            requestedOrientation = OrientationPolicy.restore(
+                isTv, orientationBeforeFullscreen,
+            )
+        }
+        orientationBeforeFullscreen = null
         webView.visibility = View.VISIBLE
         @Suppress("DEPRECATION")
         window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_VISIBLE
@@ -810,6 +824,7 @@ class MainActivity : Activity() {
         val items = arrayOf(
             "Remote toolbar (MENU / BACK)",
             "Pointer mode (long-press MENU)",
+            "Rotate screen",
             "Ad blocking: ${if (adBlockEnabled) "ON" else "OFF"} ($blocked blocked this session)",
             "Popup blocker (strict): ${if (popupBlockEnabled) "ON" else "OFF"} ($blockedPopups blocked this session)",
             "Reload player",
@@ -823,20 +838,37 @@ class MainActivity : Activity() {
                 when (which) {
                     0 -> showToolbar()
                     1 -> enterPointerMode()
-                    2 -> { prefs.edit().putBoolean(KEY_ADBLOCK, !adBlockEnabled).apply(); recreateSoft() }
-                    3 -> { prefs.edit().putBoolean(KEY_POPUPS, !popupBlockEnabled).apply(); recreateSoft() }
-                    4 -> webView.reload()
-                    5 -> updateFilters(force = true)
-                    6 -> {
+                    2 -> rotateScreen()
+                    3 -> { prefs.edit().putBoolean(KEY_ADBLOCK, !adBlockEnabled).apply(); recreateSoft() }
+                    4 -> { prefs.edit().putBoolean(KEY_POPUPS, !popupBlockEnabled).apply(); recreateSoft() }
+                    5 -> webView.reload()
+                    6 -> updateFilters(force = true)
+                    7 -> {
                         CookieManager.getInstance().removeAllCookies(null)
                         webView.clearCache(true); webView.clearHistory()
                         Toast.makeText(this, "Cleared", Toast.LENGTH_SHORT).show()
                         webView.loadUrl(PLAYER_URL)
                     }
-                    7 -> openExternal(webView.url ?: PLAYER_URL)
+                    8 -> openExternal(webView.url ?: PLAYER_URL)
                 }
             }
             .show()
+    }
+
+    /**
+     * Manual Rotate (Options): for embeds whose CSS-only
+     * "fullscreen" never triggers onShowCustomView, so the
+     * automatic landscape-on-fullscreen cannot fire. Toggles
+     * portrait -> sensor-landscape -> back to system preference.
+     */
+    private fun rotateScreen() {
+        val isLandscape =
+            resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        val target = OrientationPolicy.manualToggle(isTv, isLandscape) ?: return
+        // Policy constants mirror ActivityInfo; keep them honest.
+        check(target == ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED ||
+            target == ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE)
+        requestedOrientation = target
     }
 
     private fun recreateSoft() {

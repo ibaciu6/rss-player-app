@@ -4,6 +4,18 @@ All notable changes to the Player app. Semantic versioning;
 `VERSION` is the source of truth, releases are tagged `vX.Y.Z`
 with the APK attached as `rss-player-vX.Y.Z.apk`.
 
+## [1.0.7] - 2026-12-24
+
+### Added
+- Fullscreen now forces landscape on phones: tapping an embed's
+  Fullscreen button requests sensor-landscape (both landscape
+  directions, ignoring auto-rotate off / portrait lock) instead of
+  staying letterboxed in portrait, and exiting fullscreen restores
+  the orientation requested before it. New **Rotate screen** entry
+  in Options toggles portrait -> landscape -> system preference,
+  for embeds whose CSS-only "fullscreen" never triggers the native
+  fullscreen callback. Fire TV orientation is untouched.
+
 ## [1.0.6] - 2026-12-20
 
 ### Fixed
