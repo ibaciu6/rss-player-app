@@ -4,6 +4,18 @@ All notable changes to the Player app. Semantic versioning;
 `VERSION` is the source of truth, releases are tagged `vX.Y.Z`
 with the APK attached as `rss-player-vX.Y.Z.apk`.
 
+## [1.0.8] - 2026-12-24
+
+### Added
+- The player page's back-to-feeds button now opens the RSS Reader
+  app when it is installed (its existing task comes forward; the
+  player is not finished, so BACK/task-switch returns to the
+  video). When the reader is not installed, the web feeds index
+  loads in-app instead of being blocked by the popup policy, and
+  its reader link works from there. Only the real back button
+  triggers this — an embed redirect to the same URL is still
+  blocked.
+
 ## [1.0.7] - 2026-12-24
 
 ### Added

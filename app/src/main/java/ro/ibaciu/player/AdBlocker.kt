@@ -158,9 +158,37 @@ object NavPolicy {
     enum class Decision { LOAD_IN_APP, OPEN_EXTERNAL, BLOCK }
 
     const val PLAYER_URL = "https://ibaciu6.github.io/rss-generator/player/"
+    const val FEEDS_INDEX_URL = "https://ibaciu6.github.io/rss-generator/"
+    const val READER_PAGE_URL = "https://ibaciu6.github.io/rss-generator/reader.html"
+    const val READER_PACKAGE = "ro.ibaciu.reader"
 
     fun isPlayerUrl(url: String): Boolean =
         url.startsWith(PLAYER_URL) || url.startsWith(PLAYER_URL.removeSuffix("/"))
+
+    /** Exact feeds index (the player page's back-to-feeds link,
+     *  href="../"), with or without index.html / query / fragment. */
+    fun isFeedsIndexUrl(url: String): Boolean {
+        val path = url.substringBefore('?').substringBefore('#')
+        return path == FEEDS_INDEX_URL ||
+            path == FEEDS_INDEX_URL.removeSuffix("/") ||
+            path == FEEDS_INDEX_URL + "index.html"
+    }
+
+    fun isReaderPageUrl(url: String): Boolean {
+        val path = url.substringBefore('?').substringBefore('#')
+        return path == READER_PAGE_URL
+    }
+
+    /** Back-to-feeds tap: main-frame navigation to the feeds index
+     *  while the player page is on top. The current-page guard means
+     *  an embed top-level redirect to the same URL still dies in
+     *  [decide]; only the real back button triggers the reader app. */
+    fun isBackToFeedsNavigation(targetUrl: String, currentUrl: String): Boolean =
+        isFeedsIndexUrl(targetUrl) && isPlayerUrl(currentUrl)
+
+    /** From the web fallback index, its reader link loads in-app. */
+    fun isReaderLinkFromIndex(targetUrl: String, currentUrl: String): Boolean =
+        isReaderPageUrl(targetUrl) && isFeedsIndexUrl(currentUrl)
 
     fun decide(
         url: String,

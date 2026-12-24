@@ -227,6 +227,38 @@ fun main() {
     check("rotate is a no-op on TV",
         OrientationPolicy.manualToggle(true, isLandscapeNow = false) == null, true)
 
+    // Back-to-feeds: open RSS Reader app, web fallback.
+    val playerPage = "https://ibaciu6.github.io/rss-generator/player/?tmdb=550"
+    check("back to feeds index from player",
+        NavPolicy.isBackToFeedsNavigation(
+            "https://ibaciu6.github.io/rss-generator/", playerPage), true)
+    check("back to feeds index.html from player",
+        NavPolicy.isBackToFeedsNavigation(
+            "https://ibaciu6.github.io/rss-generator/index.html", playerPage), true)
+    check("back to feeds no trailing slash",
+        NavPolicy.isBackToFeedsNavigation(
+            "https://ibaciu6.github.io/rss-generator", playerPage), true)
+    check("embed redirect to index not back button",
+        NavPolicy.isBackToFeedsNavigation(
+            "https://ibaciu6.github.io/rss-generator/",
+            "https://vidfast.vc/movie/550"), false)
+    check("player url is not feeds index",
+        NavPolicy.isBackToFeedsNavigation(playerPage, playerPage), false)
+    check("subpath is not feeds index",
+        NavPolicy.isBackToFeedsNavigation(
+            "https://ibaciu6.github.io/rss-generator/feeds/x.xml", playerPage), false)
+    check("lookalike host is not feeds index",
+        NavPolicy.isBackToFeedsNavigation(
+            "https://ibaciu6.github.io.evil.example/rss-generator/", playerPage), false)
+    check("reader link from fallback index loads",
+        NavPolicy.isReaderLinkFromIndex(
+            "https://ibaciu6.github.io/rss-generator/reader.html",
+            "https://ibaciu6.github.io/rss-generator/"), true)
+    check("reader link from embed not allowed",
+        NavPolicy.isReaderLinkFromIndex(
+            "https://ibaciu6.github.io/rss-generator/reader.html",
+            "https://vidfast.vc/movie/550"), false)
+
     if (failures > 0) {
         println("$failures FAILURES")
         kotlin.system.exitProcess(1)
