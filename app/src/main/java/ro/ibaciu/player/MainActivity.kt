@@ -691,6 +691,19 @@ class MainActivity : Activity() {
             view: WebView, request: WebResourceRequest,
         ): Boolean {
             val url = request.url.toString()
+            // Back-to-feeds button: open the RSS Reader app when
+            // installed (its task comes forward; this activity is
+            // not finished, so BACK/task-switch returns to the
+            // video), else load the web feeds index in-app.
+            if (request.isForMainFrame &&
+                NavPolicy.isBackToFeedsNavigation(url, view.url ?: "")) {
+                openReaderOrFallback(url)
+                return true
+            }
+            if (request.isForMainFrame &&
+                NavPolicy.isReaderLinkFromIndex(url, view.url ?: "")) {
+                return false
+            }
             // NOTE: the adblock allowlist must not double as the
             // navigation allowlist — IMDb/TMDb are allowlisted for
             // subresources but render blank inside a WebView, so
@@ -957,6 +970,24 @@ class MainActivity : Activity() {
             lastPopupToastMs = now
             Toast.makeText(this, "Popup blocked", Toast.LENGTH_SHORT).show()
         }
+    }
+
+    private fun openReaderOrFallback(feedsIndexUrl: String) {
+        val launch = try {
+            packageManager.getLaunchIntentForPackage(NavPolicy.READER_PACKAGE)
+        } catch (e: Exception) {
+            null
+        }
+        if (launch != null) {
+            try {
+                startActivity(launch)
+                return
+            } catch (e: Exception) {
+                // Reader vanished/disabled between check and launch:
+                // fall through to the web index.
+            }
+        }
+        webView.loadUrl(feedsIndexUrl)
     }
 
     private fun openExternal(url: String) {
